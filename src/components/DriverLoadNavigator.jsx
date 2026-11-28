@@ -14,7 +14,7 @@ export default function DriverLoadNavigator({loads,tab,driverId,timeZone,today,f
    return new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric',year:'numeric'}).format(new Date(`${day}T12:00:00Z`));
  };
  if(selectedId)return <section className="driver-load-detail-screen">
-   <header className="driver-load-detail-heading"><button ref={back} type="button" onClick={()=>setSelectedId('')}>‹ Back to {tab==='active'?'Active':tab==='paperwork'?'Paperwork':'Completed'}</button><h2>{selected?.containerNumber || selected?.id || 'Load updated'}</h2>{selected&&<p>Load {selected.id} · {driverMoveLabel(selected)}</p>}</header>
+   <header className="driver-load-detail-heading"><button ref={back} type="button" onClick={()=>setSelectedId('')}>‹ Back to {tab==='active'?'Active':tab==='paperwork'?'Paperwork':'Completed'}</button></header>
    {selected?renderDetail(selected):<div className="driver-empty-state" role="status"><strong>This load is no longer in this list.</strong><p>Return to the list to review its current status.</p></div>}
  </section>;
  return <section className="driver-compact-loads" aria-label="Loads grouped by day">{groups.map(({day,loads:items})=><section key={day || 'undated'} className="driver-load-day"><h2>{dayLabel(day)}</h2><div>{items.map(load=><button id={`driver-summary-${load.id}`} key={load.id} type="button" className="driver-load-summary" onClick={()=>{listScroll.current=window.scrollY;focusId.current=load.id;setSelectedId(load.id);}} aria-label={`Open load ${load.containerNumber || load.id}, ${load.id}`}>
