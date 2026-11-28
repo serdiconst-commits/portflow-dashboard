@@ -1,3 +1,4 @@
+import DriverLoadNavigator from './components/DriverLoadNavigator.jsx';
 import { PerDiemPanel, PerDiemBadge, PerDiemFilters } from './components/PerDiem.jsx';
 import { perDiemTracking, matchesPerDiemFilter } from '../shared/perDiem.js';
 import DropPickPayInputs from './components/DropPickPayInputs.jsx';
@@ -11118,7 +11119,7 @@ const renderDriverLoadCard = (sourceLoad) => {
         <div>
           <span className="driver-card-kicker">Load {load.id}</span>
           {completion && <span className="driver-completed-date">{completion.day ? <>Completed · <time dateTime={completion.day}>{completion.label}</time></> : completion.label}</span>}
-          <h3>{load.referenceNumber || load.poNumber || load.bookingNumber || 'No reference'}</h3>
+          <h3>{load.containerNumber || load.id}</h3>
         </div>
         <div className="driver-load-card-actions">
           <span className={`driver-status-pill status-${getDriverStatusClass(load.status)}`}>
@@ -11128,6 +11129,8 @@ const renderDriverLoadCard = (sourceLoad) => {
       </div>
 
       <div className="driver-info-grid">
+        <div className="driver-info-item wide"><span>Customer</span><strong>{load.customer || '—'}</strong></div>
+        <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
         <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
           {moveOrigin ? (
@@ -11704,9 +11707,10 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
           <p>{driverMobileTab === 'completed' ? (driverCompletedFrom || driverCompletedTo ? 'No completed loads match these dates.' : 'Your completed loads will appear here.') : driverMobileTab === 'paperwork' ? 'Paperwork is caught up.' : 'Assigned loads will appear here.'}</p>
         </section>
       ) : (
-        <div className="driver-load-list">
-          {driverVisibleLoads.map(renderDriverLoadCard)}
-        </div>
+        <DriverLoadNavigator key={`${currentUser.id}:${driverMobileTab}`} loads={driverVisibleLoads} tab={driverMobileTab}
+          driverId={currentUser.driverId} timeZone={company?.companyTimezone || APP_TIME_ZONE} today={getTodayDate()}
+          formatAppointment={load=>formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime)}
+          renderDetail={renderDriverLoadCard} />
       )}
       {driverPodLoad && <DriverPodCapture
         key={`${currentUser.id}:${driverPodLoad.id}`}
