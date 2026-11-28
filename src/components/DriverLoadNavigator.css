@@ -1,0 +1,11 @@
+.driver-load-day { margin: 18px 0; }
+.driver-load-day h2 { color: var(--pf-muted, #64748b); font-size: 14px; margin: 0 0 8px; }
+.driver-mobile-shell .driver-load-summary { display: grid; width: 100%; text-align: left; gap: 6px; margin: 0 0 10px; padding: 15px; border: 1px solid var(--pf-border,#dce3ec); border-radius: 12px; background: var(--pf-surface,#fff); color: var(--pf-text,#172033); }
+.driver-load-summary-top { display:flex; align-items:center; justify-content:space-between; font-size:20px; letter-spacing:.03em; }
+.driver-load-summary-meta, .driver-load-summary-route, .driver-load-summary-time { color:var(--pf-muted,#64748b);font-size:13px;overflow-wrap:anywhere; }
+.driver-load-summary-customer { font-size:14px; }
+.driver-load-detail-heading { position:sticky;top:0;z-index:20;padding:10px 0;background:var(--pf-bg,#f5f7fb); }
+.driver-load-detail-heading h2 { font-size:23px;overflow-wrap:anywhere;margin:10px 0 4px; }
+.driver-load-detail-heading p { margin:0 0 8px;color:var(--pf-muted,#64748b);font-size:13px; }
+.driver-load-detail-heading button { min-height:44px; }
+.driver-load-summary:focus-visible { outline:3px solid #0f62fe;outline-offset:2px; }

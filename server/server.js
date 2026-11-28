@@ -1,3 +1,4 @@
+import { driverLoadPayload } from '../shared/driverLoadPayload.js';
 import { mountPerDiemRoutes, capturePortOutDay, markPerDiemRestored } from './services/perDiem.js';
 import { prepareDropPickCreationPay } from '../shared/dropPickPay.js';
 import { mountEmptyYardRoutes } from './services/emptyYard.js';
@@ -3190,6 +3191,7 @@ app.get('/api/port-houston/load-lookup', authenticate, async (req, res) => {
 });
 
 app.get('/api/loads/:id/port-houston-check', authenticate, async (req, res) => {
+  if (req.user?.role === 'driver') return res.status(403).json({error:'This information is available to office staff only.'});
   const companyId = req.company.companyId;
   const loadId = req.params.id;
 
@@ -4737,6 +4739,7 @@ app.get('/api/loads', authenticate, (req, res) => {
   }
 
   if (role === 'driver') {
+    if (!driverId) return res.json([]);
     db.all(
       `SELECT * FROM loads
        WHERE companyId = ?
@@ -4762,7 +4765,7 @@ app.get('/api/loads', authenticate, (req, res) => {
             res.json(loadsWithMoves.map((load) => {
               const display = driverCompletedDisplay(load, driverId);
               return String(display.status || '').trim().toLowerCase() === 'completed'
-                ? { ...display, status: 'Delivered' } : display;
+                ? driverLoadPayload({ ...display, status: 'Delivered' }, driverId) : driverLoadPayload(display, driverId);
             }));
           });
         });
@@ -4938,7 +4941,7 @@ app.put('/api/loads/:id/locations', authenticate, (req, res) => {
               },
             });
 
-            res.json(updatedLoad);
+            res.json(isDriver ? driverLoadPayload(updatedLoad, driverId) : updatedLoad);
           }
         );
       }
@@ -5807,6 +5810,7 @@ dropDateTime,
 
 
 app.get('/api/loads/:id/customer-packet', authenticate, (req, res) => {
+  if (req.user?.role === 'driver') return res.status(403).json({error:'This information is available to office staff only.'});
   const loadId = req.params.id;
   const companyId = req.company.companyId;
 
