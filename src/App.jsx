@@ -11129,7 +11129,6 @@ const renderDriverLoadCard = (sourceLoad) => {
       </div>
 
       <div className="driver-info-grid">
-        <div className="driver-info-item wide"><span>Customer</span><strong>{load.customer || '—'}</strong></div>
         <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
         <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
@@ -11162,10 +11161,6 @@ const renderDriverLoadCard = (sourceLoad) => {
         <div className="driver-info-item">
           <span>Appointment</span>
           <strong>{formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime)}</strong>
-        </div>
-        <div className="driver-info-item">
-          <span>Container</span>
-          <strong>{load.containerNumber || '-'}</strong>
         </div>
         <div className="driver-info-item">
           <span>Size</span>

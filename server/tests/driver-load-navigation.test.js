@@ -1,9 +1,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';import vm from'node:vm';
 import{driverLoadPayload}from'../../shared/driverLoadPayload.js';import{groupDriverLoads,driverListDay,driverMoveLabel}from'../../src/utils/driverLoadList.js';
 const base={id:'LD-1',status:'Dispatched',driver:'D1',containerNumber:'MRSU1234567',customer:'Customer',driverRate:'75',rate:'900',detention:'300',customerExtraCharges:[{amount:400}],invoice:{total:900},notes:'Private customer rate',secret:'private',moves:[{id:'M1',driverId:'D1',driverRate:'75',moveType:'DROP',status:'Assigned',origin:'Port',destination:'Customer',secret:'private'},{id:'M2',driverId:'D2',driverRate:'80',moveType:'PICKUP_RETURN',status:'Planned'}]};base.currentMove=base.moves[0];
-test('driver projection contains own operational pay and removes customer/other-driver financial data at every depth',()=>{
+test('driver projection contains own operational pay and removes customer identity and customer/other-driver financial data at every depth',()=>{
  const original=structuredClone(base);const result=driverLoadPayload({...base,documents:[{id:'INV',category:'Invoice',name:'Invoice',url:'/invoice'},{id:'POD',category:'POD',filePath:'/private/file',url:'/pod'}]},'D1');
- assert.equal(result.driverRate,'75');assert.equal(result.customer,'Customer');assert.equal(result.currentMove.driverRate,'75');assert.equal(result.moves.length,1);assert.deepEqual(result.documents.map(doc=>doc.id),['POD']);
+ assert.equal(result.driverRate,'75');assert.equal(Object.hasOwn(result,'customer'),false);assert.equal(result.currentMove.driverRate,'75');assert.equal(result.moves.length,1);assert.deepEqual(result.documents.map(doc=>doc.id),['POD']);
  for(const key of ['rate','detention','customerExtraCharges','invoice','notes','secret'])assert.equal(Object.hasOwn(result,key),false,key);
  assert.equal(result.currentMove.secret,undefined);assert.equal(result.documents[0].filePath,undefined);assert.deepEqual(base,original);
 });

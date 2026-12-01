@@ -3,7 +3,6 @@
 .driver-mobile-shell .driver-load-summary { display: grid; width: 100%; text-align: left; gap: 6px; margin: 0 0 10px; padding: 15px; border: 1px solid var(--pf-border,#dce3ec); border-radius: 12px; background: var(--pf-surface,#fff); color: var(--pf-text,#172033); }
 .driver-load-summary-top { display:flex; align-items:center; justify-content:space-between; font-size:20px; letter-spacing:.03em; }
 .driver-load-summary-meta, .driver-load-summary-route, .driver-load-summary-time { color:var(--pf-muted,#64748b);font-size:13px;overflow-wrap:anywhere; }
-.driver-load-summary-customer { font-size:14px; }
 .driver-load-detail-heading { margin: 0 0 12px; background: transparent; }
 .driver-mobile-shell .driver-load-detail-heading button { min-height:44px; margin:0; padding:10px 14px; border:1px solid var(--pf-border,#dce3ec); border-radius:10px; background:var(--pf-surface,#fff); color:var(--pf-text,#172033); }
 .driver-load-summary:focus-visible { outline:3px solid #0f62fe;outline-offset:2px; }
