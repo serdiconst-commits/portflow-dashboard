@@ -24,7 +24,7 @@ test('installed Driver receives Completed without POD as terminal while stored s
     app: { get: (_path,...handlers) => { handler=handlers.at(-1); } }, db, authenticate() {}, console,
     attachDocumentsToLoads: (rows,cb) => cb(null,rows.map(row => ({...row,documents:[]}))),
     attachMovesToLoads: (rows,cb) => cb(null,rows.map(row => ({...row,
-      driverRate:'275', rate:'9999', customerExtraChargesJson:'[{"amount":500}]', pickup:'Bayport', delivery:'Carmine', returnLocation:'Bayport',
+      customer:'Private Broker', driverRate:'275', rate:'9999', customerExtraChargesJson:'[{"amount":500}]', pickup:'Bayport', delivery:'Carmine', returnLocation:'Bayport',
       currentMove:{moveType:'RETURN',status:'Planned',origin:'Carmine',destination:'Bayport',driverRate:''},
       moves:[{moveType:'LIVE_DELIVERY',status:'Completed',driverId:'DRV-A',completedBy:'DRV-A',origin:'Bayport',destination:'Carmine',driverRate:'275'}],
     }))),
@@ -35,6 +35,7 @@ test('installed Driver receives Completed without POD as terminal while stored s
   assert.equal(loads.find(load=>load.id==='ACTIVE').status,'Dispatched');
   assert.equal(loads.find(load=>load.id==='ACTIVE').appointmentNumber,'001-APT');
   const completed = loads.find(load=>load.id==='OWN');
+  for (const load of loads) assert.equal(Object.hasOwn(load,'customer'),false);
   assert.equal(completed.rate,undefined);
   assert.equal(completed.customerExtraChargesJson,undefined);
   assert.equal(completed.currentMove.origin,'Bayport');
@@ -44,6 +45,7 @@ test('installed Driver receives Completed without POD as terminal while stored s
   const dispatchLoads = await new Promise(resolve => handler({ user: {role:'dispatcher'},company:{companyId:'COMP-A'},query:{} }, { json: resolve }));
   const dispatchCompleted = dispatchLoads.find(load=>load.id==='OWN');
   assert.equal(dispatchCompleted.status,'Completed');
+  assert.equal(dispatchCompleted.customer,'Private Broker');
   assert.equal(dispatchCompleted.rate,'9999');
   assert.equal(dispatchCompleted.currentMove.moveType,'RETURN');
   assert.equal(dispatchCompleted.currentMove.driverRate,'');

@@ -20,7 +20,6 @@ export default function DriverLoadNavigator({loads,tab,driverId,timeZone,today,f
  return <section className="driver-compact-loads" aria-label="Loads grouped by day">{groups.map(({day,loads:items})=><section key={day || 'undated'} className="driver-load-day"><h2>{dayLabel(day)}</h2><div>{items.map(load=><button id={`driver-summary-${load.id}`} key={load.id} type="button" className="driver-load-summary" onClick={()=>{listScroll.current=window.scrollY;focusId.current=load.id;setSelectedId(load.id);}} aria-label={`Open load ${load.containerNumber || load.id}, ${load.id}`}>
  <span className="driver-load-summary-top"><strong>{load.containerNumber || 'Container pending'}</strong><span aria-hidden="true">›</span></span>
  <span className="driver-load-summary-meta">{load.id} · {driverMoveLabel(load)} · {load.status || 'Assigned'}</span>
- {load.customer&&<span className="driver-load-summary-customer">{load.customer}</span>}
  <span className="driver-load-summary-route">{load.currentMove?.origin || load.pickup || 'Pickup pending'} → {load.currentMove?.destination || load.delivery || 'Destination pending'}</span>
  {tab!=='completed'&&load.appointmentTime&&<span className="driver-load-summary-time">{formatAppointment(load)}</span>}
  </button>)}</div></section>)}</section>;
