@@ -6498,3 +6498,21 @@ button:disabled {
 .per-diem-badge { display: flex; flex-direction: column; gap: 4px; white-space: nowrap; }
 .per-diem-badge.overdue { color: #b91c1c; }
 .per-diem-badge.today, .per-diem-badge.soon, .per-diem-badge.needs-calendar { color: #92400e; }
+
+.maintenance-notice {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border: 1px solid #edc875;
+  border-radius: 8px;
+  background: #fff5d9;
+  color: #503505;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.public-page > .maintenance-notice {
+  margin: 0;
+  border-radius: 0;
+}

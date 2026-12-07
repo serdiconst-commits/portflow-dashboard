@@ -1,3 +1,4 @@
+import MaintenanceNotice from './components/MaintenanceNotice.jsx';
 import DriverLoadNavigator from './components/DriverLoadNavigator.jsx';
 import { PerDiemPanel, PerDiemBadge, PerDiemFilters } from './components/PerDiem.jsx';
 import { perDiemTracking, matchesPerDiemFilter } from '../shared/perDiem.js';
@@ -10107,6 +10108,7 @@ const handleSelectedLoadCustomerChange = (e) => {
 if (!authToken && !isDriverApp && showPublicLanding) {
 return (
     <div className="public-page">
+      <MaintenanceNotice language={language} />
       <header className="public-nav">
         <div className="public-brand">
           <img src="/portflow-icon-192.png" alt="PortFlow" />
@@ -10298,6 +10300,7 @@ return (
     <div className={isDriverApp ? 'driver-mobile-login' : 'auth-shell auth-shell--port'}>
       {!isDriverApp && <PortWelcomeScene />}
       <div className={isDriverApp ? '' : 'auth-card'}>
+        <MaintenanceNotice language={language} />
         {isDriverApp && <PortWelcomeScene compact />}
         {!isDriverApp && (
           <div className="auth-brand">
@@ -11424,6 +11427,7 @@ const renderDriverProfilePanel = () => (
 if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') {
   return (
     <main className={`driver-mobile-shell${isIphoneDriverApp ? ' iphone-driver-shell' : ''}`}>
+      <MaintenanceNotice language={language} />
       <header className="driver-app-header">
         <div>
           <span className="driver-app-eyebrow">PortFlow Driver</span>
@@ -12289,6 +12293,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
 </select>
   </div>
 )}
+      <MaintenanceNotice language={language} />
       <header className="topbar">
         <div className="brand-block">
           <div>
