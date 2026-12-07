@@ -261,6 +261,10 @@ db.run(
     createdAt TEXT NOT NULL
   )
 `);
+// Per-company operating-holiday overrides; default calendars live in shared/perDiem.js.
+db.run(`ALTER TABLE companies ADD COLUMN perDiemCalendarJson TEXT DEFAULT '{}'`, (err) => {
+  if (err && !err.message.includes('duplicate column name')) console.error('Error adding Per Diem calendar:', err.message);
+});
 db.run(`ALTER TABLE companies ADD COLUMN logoPath TEXT`, (err) => {
   if (err && !err.message.includes('duplicate column name')) {
     console.error('Error adding logoPath column to companies:', err.message);
@@ -1262,8 +1266,3 @@ db.run(`ALTER TABLE invoices ADD COLUMN paymentNotes TEXT`, (err) => {
 }
 
 export { db, initDatabase };
-
-// Per-company operating-holiday overrides; default calendars live in shared/perDiem.js.
-db.run(`ALTER TABLE companies ADD COLUMN perDiemCalendarJson TEXT DEFAULT '{}'`, (err) => {
-  if (err && !err.message.includes('duplicate column name')) console.error('Error adding Per Diem calendar:', err.message);
-});
