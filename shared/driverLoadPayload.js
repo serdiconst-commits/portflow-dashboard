@@ -6,7 +6,7 @@ export const isDriverDocument=doc=>['POD','BOL','IN EIR','OUT EIR','OTHER'].incl
 // A driver response is an explicit operational projection, never a financial load row.
 export function driverLoadPayload(load,driverId) {
  const driver=normalize(driverId);
- const own=move=>driver && normalize(move.completedBy || move.driverId)===driver;
+ const own=move=>driver && normalize(String(move.completedBy || '').trim() || move.driverId)===driver;
  const result=pick(load,fields);
  if(Array.isArray(load.moves))result.moves=load.moves.filter(own).map(move=>pick(move,moveFields));
  const current=load.currentMove;

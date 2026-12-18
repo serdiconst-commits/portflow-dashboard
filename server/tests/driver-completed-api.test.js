@@ -30,7 +30,7 @@ test('installed Driver receives Completed without POD as terminal while stored s
     }))),
   });
   const loads = await new Promise(resolve => handler({ user: {role:'driver',driverId:'DRV-A'},company:{companyId:'COMP-A'},query:{} }, { json: resolve }));
-  assert.deepEqual(loads.map(load=>load.id).sort(), ['ACTIVE','OWN']);
+  assert.deepEqual(Array.from(loads, load => load.id).sort(), ['ACTIVE','OWN']);
   assert.equal(loads.find(load=>load.id==='OWN').status,'Delivered');
   assert.equal(loads.find(load=>load.id==='ACTIVE').status,'Dispatched');
   assert.equal(loads.find(load=>load.id==='ACTIVE').appointmentNumber,'001-APT');
@@ -50,4 +50,43 @@ test('installed Driver receives Completed without POD as terminal while stored s
   assert.equal(dispatchCompleted.currentMove.moveType,'RETURN');
   assert.equal(dispatchCompleted.currentMove.driverRate,'');
   assert.equal((await dbGet(db,"SELECT status FROM loads WHERE id='OWN'")).status,'Completed');
+});
+
+test('movement history includes reassigned loads with only the signed-in driver’s completed work', async t => {
+  const db = await createDb();
+  t.after(() => new Promise(resolve => db.close(resolve)));
+  await dbRun(db, 'ALTER TABLE loads ADD COLUMN isDriverReleased INTEGER DEFAULT 1');
+  for (const [id, company, deletedAt] of [['HANDOFF', 'COMP-A', null], ['FOREIGN', 'COMP-B', null], ['DELETED', 'COMP-A', '2026-12-01']]) {
+    await dbRun(db, "INSERT INTO loads(id,companyId,driver,status,driverRate,deletedAt) VALUES (?,?,'DRV-B','Dispatched','300',?)", [id, company, deletedAt]);
+    await dbRun(db, "INSERT INTO load_moves(id,companyId,loadId,driverId,status,driverRate) VALUES (?,?,?,'DRV-A','Completed','80')", [id+'-DONE', company, id]);
+  }
+  await dbRun(db, "INSERT INTO load_moves(id,companyId,loadId,driverId,status) VALUES ('ASSIGNED','COMP-A','HANDOFF','DRV-A','Assigned')");
+  let handler;
+  vm.runInNewContext(route, {
+    driverCompletedDisplay, driverLoadPayload, db, console, authenticate() {},
+    app: { get: (_path, ...handlers) => { handler = handlers.at(-1); } },
+    attachDocumentsToLoads: (rows, callback) => {
+      assert.equal(rows.length, 0);
+      callback(null, rows);
+    },
+    attachMovesToLoads: async (rows, callback) => {
+      const loads = await Promise.all(rows.map(async (load) => ({
+        ...load,
+        moves: await new Promise((resolve, reject) =>
+          db.all('SELECT * FROM load_moves WHERE companyId = ? AND loadId = ?', [load.companyId, load.id],
+            (err, moves) => err ? reject(err) : resolve(moves))),
+      })));
+      callback(null, loads);
+    },
+  });
+  const fetchLoads = query => new Promise(resolve =>
+    handler({ user: { role: 'driver', driverId: 'DRV-A' }, company: { companyId: 'COMP-A' }, query }, { json: resolve }));
+  assert.equal((await fetchLoads({})).length, 0);
+  const [entry, ...rest] = await fetchLoads({ driverHistory: '1' });
+  assert.equal(rest.length, 0);
+  assert.equal(entry.id, 'HANDOFF');
+  assert.equal(entry.driverHistoryOnly, true);
+  assert.equal(entry.driverRate, undefined);
+  assert.equal(entry.documents, undefined);
+  assert.deepEqual(entry.moves.map(move => [move.id, move.driverRate]), [['HANDOFF-DONE', '80']]);
 });

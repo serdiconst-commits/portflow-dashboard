@@ -3982,7 +3982,7 @@ const fetchLoads = async () => {
   if (!authToken) return;
 
   try {
-    const res = await fetch(`${API_BASE}/api/loads`, {
+    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1`, {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,
@@ -10768,7 +10768,7 @@ const driverInTransitLoads = filteredLoadsData.filter(
 
 const driverDeliveredLoads = loadsData.filter((l) => {
   return (
-    driverMatchesCurrentUser(l.driver, currentUser) &&
+    !l.driverHistoryOnly && driverMatchesCurrentUser(l.driver, currentUser) &&
     String(l.status || '').trim().toLowerCase() === 'delivered'
   );
 }).length;
@@ -10777,7 +10777,7 @@ const refreshLoadsData = async () => {
   if (!authToken) return;
 
   try {
-    const res = await fetch(`${API_BASE}/api/loads`, {
+    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1`, {
       headers: {
         Authorization: `Bearer ${authToken}`,
       },
@@ -11097,12 +11097,13 @@ const NotificationStack = () =>
 
 const renderDriverLoadCard = (sourceLoad) => {
   const load = driverMobileTab === 'completed'
-    ? driverCompletedDisplay(sourceLoad, currentUser?.driverId) : sourceLoad;
+    ? (sourceLoad.historyKey ? sourceLoad : driverCompletedDisplay(sourceLoad, currentUser?.driverId))
+    : sourceLoad;
   const completion = driverMobileTab === 'completed'
     ? getDriverCompletion(load, currentUser?.driverId, company?.companyTimezone || APP_TIME_ZONE) : null;
   const currentMove = load.currentMove || null;
-  const moveOrigin = currentMove?.origin || load.pickup;
-  const moveDestination = currentMove?.destination || load.delivery;
+  const moveOrigin = currentMove?.origin || (load.historyKey ? '' : load.pickup);
+  const moveDestination = currentMove?.destination || (load.historyKey ? '' : load.delivery);
   const requiresDropAction = ['PRE_PULL', 'DROP', 'EMPTY_YARD'].includes(currentMove?.moveType);
   const isPickupReturnMove = ['PICKUP_RETURN', 'YARD_RETURN'].includes(currentMove?.moveType) ||
     (Boolean(completion) && currentMove?.moveType === 'RETURN');
@@ -11153,7 +11154,7 @@ const renderDriverLoadCard = (sourceLoad) => {
             <strong>-</strong>
           )}
         </div>
-        {load.returnLocation && !requiresDropAction && !isPickupReturnMove && (
+        {!load.historyKey && load.returnLocation && !requiresDropAction && !isPickupReturnMove && (
           <div className="driver-info-item wide">
             <span>Return Location</span>
             <a href={getGoogleMapsLink(load.returnLocation)} target="_blank" rel="noopener noreferrer">
@@ -11213,6 +11214,7 @@ const renderDriverLoadCard = (sourceLoad) => {
         </div>
       </div>
 
+      {!load.historyKey && <>
       <div className="driver-container-update">
         <label htmlFor={`container-${load.id}`}>Container Number</label>
         <input
@@ -11252,7 +11254,8 @@ const renderDriverLoadCard = (sourceLoad) => {
         </button>
       </div>
 
-      <section className="driver-paperwork-panel">
+      </>}
+      {!load.driverHistoryOnly && <section className="driver-paperwork-panel">
         <button type="button" className="driver-pod-launch" onClick={() => setDriverPodLoad(load)}>
           <span><strong>Receiver signature & POD</strong><small>Sign, save, and optionally email a copy</small></span>
           <span aria-hidden="true">↗</span>
@@ -11307,7 +11310,7 @@ const renderDriverLoadCard = (sourceLoad) => {
         <button type="button" className="driver-upload-submit" onClick={() => handleDriverDocumentUpload(load.id)}>
           Upload Document
         </button>
-      </section>
+      </section>}
     </article>
   );
 };
