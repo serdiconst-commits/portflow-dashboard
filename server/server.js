@@ -4740,29 +4740,51 @@ app.get('/api/loads', authenticate, (req, res) => {
 
   if (role === 'driver') {
     if (!driverId) return res.json([]);
+    const includeHistory = req.query?.driverHistory === '1';
+    const completedMovement = includeHistory ? `OR EXISTS (
+      SELECT 1 FROM load_moves AS move
+      WHERE move.companyId = loads.companyId AND move.loadId = loads.id
+        AND move.status = 'Completed'
+        AND LOWER(COALESCE(NULLIF(TRIM(move.completedBy), ''), TRIM(move.driverId))) = LOWER(?)
+    )` : '';
     db.all(
       `SELECT * FROM loads
        WHERE companyId = ?
-       AND TRIM(LOWER(driver)) = TRIM(LOWER(?))
-       AND COALESCE(isDriverReleased, 1) = 1
+       AND ((TRIM(LOWER(driver)) = TRIM(LOWER(?)) AND COALESCE(isDriverReleased, 1) = 1)
+         ${completedMovement})
        AND COALESCE(deletedAt, '') = ''`,
-      [companyId, driverId],
+      includeHistory ? [companyId, driverId, driverId] : [companyId, driverId],
       (err, rows) => {
       if (err) {
         console.error('Error loading driver loads:', err.message);
         return res.status(500).json({ error: err.message });
       }
-        attachDocumentsToLoads(rows, (docsErr, loadsWithDocuments) => {
+        const assigned = rows.filter((load) =>
+          String(load.driver || '').trim().toLowerCase() === driverId.toLowerCase() &&
+          Number(load.isDriverReleased ?? 1) === 1);
+        const assignedIds = new Set(assigned.map((load) => load.id));
+        const history = rows.filter((load) => !assignedIds.has(load.id));
+        attachDocumentsToLoads(assigned, (docsErr, loadsWithDocuments) => {
           if (docsErr) {
             console.error('Error loading driver documents:', docsErr.message);
             return res.status(500).json({ error: docsErr.message });
           }
 
-          attachMovesToLoads(loadsWithDocuments, (movesErr, loadsWithMoves) => {
+          attachMovesToLoads([...loadsWithDocuments, ...history], (movesErr, loadsWithMoves) => {
             if (movesErr) return res.status(500).json({ error: movesErr.message });
             // Installed Driver versions already recognize Delivered as terminal.
             // Keep the stored dispatcher status intact while supporting those clients.
             res.json(loadsWithMoves.map((load) => {
+              if (!assignedIds.has(load.id)) {
+                return {
+                  ...driverLoadPayload({
+                    id: load.id, containerNumber: load.containerNumber,
+                    driver: driverId, status: 'Delivered',
+                    moves: load.moves.filter((move) => move.status === 'Completed'),
+                  }, driverId),
+                  driverHistoryOnly: true,
+                };
+              }
               const display = driverCompletedDisplay(load, driverId);
               return String(display.status || '').trim().toLowerCase() === 'completed'
                 ? driverLoadPayload({ ...display, status: 'Delivered' }, driverId) : driverLoadPayload(display, driverId);

@@ -24,3 +24,19 @@ test('only the current driver completed loads appear; unrelated movements do not
  assert.equal(getDriverCompletion(own,'Juan').day,'2026-09-12');
  assert.deepEqual(filterDriverCompletedLoads([own,load('FOREIGN',null,{driver:'Pedro'}),load('ACTIVE',null,{status:'Dispatched'}),load('COMPLETE',null,{status:'Completed',completedAt:'2026-09-11'})],'Juan').map(l=>l.id),['OWN','COMPLETE']);
 });
+
+test('completed movements appear individually while the load is active and use their own dates and pay', () => {
+ const moves = [
+  { id: 'pull', status: 'Completed', completedBy: 'Juan', completedAt: '2026-09-12T18:00:00Z', moveType: 'PRE_PULL', driverRate: '80' },
+  { id: 'return', status: 'Completed', driverId: 'Juan', completedAt: '2026-09-14T03:00:00Z', moveType: 'RETURN', driverRate: '0' },
+  { id: 'other', status: 'Completed', completedBy: 'Pedro', completedAt: '2026-09-15T03:00:00Z' },
+  { id: 'pending', status: 'Assigned', driverId: 'Juan' },
+ ];
+ const active = load('ACTIVE', null, { status: 'Dispatched', moves, currentMove: moves[3] });
+ const entries = filterDriverCompletedLoads([active], 'Juan');
+ assert.deepEqual(entries.map(entry => [entry.currentMove.id, entry.currentMove.driverRate]), [['return', '0'], ['pull', '80']]);
+ assert.equal(new Set(entries.map(entry => entry.historyKey)).size, 2);
+ assert.deepEqual(filterDriverCompletedLoads([active], 'Juan', '2026-09-12', '2026-09-12').map(entry => entry.currentMove.id), ['pull']);
+ assert.equal(active.currentMove.id, 'pending');
+ assert.equal(active.status, 'Dispatched');
+});

@@ -7,7 +7,7 @@ export function isDriverLoadActive(load = {}) {
 
 export function getDriverCompletion(load, driverId, timeZone = 'America/Chicago') {
   const candidates = (load.moves || []).filter((move) => normalized(move.status) === 'completed' &&
-    normalized(move.completedBy || move.driverId) === normalized(driverId))
+    normalized(String(move.completedBy || '').trim() || move.driverId) === normalized(driverId))
     .map((move) => move.completedAt).filter((value) => Number.isFinite(Date.parse(value)));
   const raw = candidates.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || load.completedAt;
   const timestamp = Date.parse(raw);
@@ -28,8 +28,27 @@ export function getDriverCompletion(load, driverId, timeZone = 'America/Chicago'
 
 export function filterDriverCompletedLoads(loads, driverId, from = '', to = '', timeZone = 'America/Chicago') {
   if (from && to && from > to) return [];
-  return loads.filter((load) => ['delivered', 'completed'].includes(normalized(load.status)) &&
-    normalized(load.driver) === normalized(driverId))
+  const driver = normalized(driverId);
+  if (!driver) return [];
+  return loads.flatMap((load) => {
+    const completed = (load.moves || []).filter((move) =>
+      normalized(move.status) === 'completed' &&
+      normalized(String(move.completedBy || '').trim() || move.driverId) === driver
+    );
+    if (completed.length) {
+      return completed.map((move) => ({
+        ...load,
+        historyKey: `movement:${load.id}:${move.id || move.sequence || 0}`,
+        status: 'Completed',
+        completedAt: move.completedAt,
+        currentMove: load.currentMove?.id && load.currentMove.id === move.id &&
+          normalized(load.currentMove.status) === 'completed' ? load.currentMove : move,
+        moves: [move],
+      }));
+    }
+    return !load.driverHistoryOnly && ['delivered', 'completed'].includes(normalized(load.status)) &&
+      normalized(load.driver) === driver ? [load] : [];
+  })
     .map((load) => ({ load, date: getDriverCompletion(load, driverId, timeZone) }))
     .filter(({ date }) => (!from && !to) || (date.day && (!from || date.day >= from) && (!to || date.day <= to)))
     .sort((a, b) => (b.date.timestamp ?? -Infinity) - (a.date.timestamp ?? -Infinity) ||
