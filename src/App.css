@@ -1547,9 +1547,17 @@ a.auth-secondary-btn {
   cursor: pointer;
 }
 
+/* Keep available width stable as refreshed content starts or stops scrolling. */
+@media screen {
+  html:has(.app-shell) {
+    scrollbar-gutter: stable;
+    font-size: clamp(16px, calc(8px + 0.78125vw), 18px);
+  }
+}
+
 .app-shell {
   width: 100%;
-  max-width: 100vw;
+  max-width: 100%;
   min-height: 100vh;
   padding: 0;
   background: var(--pf-surface, #f7f9fc);
@@ -2313,7 +2321,8 @@ a.auth-secondary-btn {
   border: 1px solid var(--pf-border, #d8e1ec);
   border-radius: 8px;
   background: var(--pf-surface, #ffffff);
-  height: clamp(700px, calc(100vh - 220px), 960px);
+  height: clamp(240px, calc(100vh - 220px), 960px);
+  height: clamp(240px, calc(100svh - 220px), 960px);
   max-height: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
@@ -5930,10 +5939,6 @@ button:disabled {
 
   .port-check-grid {
     grid-template-columns: 1fr;
-  }
-
-  .dispatch-sheet-wrap {
-    height: 70vh;
   }
 
   .eir-replica-heading,
