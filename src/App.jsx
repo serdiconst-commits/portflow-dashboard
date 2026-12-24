@@ -12163,7 +12163,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
   );
 }
   return (
-  <div className="app-shell">
+  <div className="app-shell" data-dashboard={!isDriverApp && userRole !== 'driver' ? 'compact' : undefined}>
     {loadEditReview && <LoadEditReview loadId={loadEditReview.loadId} changes={loadEditReview.changes}
       onDecision={(confirmed) => {
         loadEditReview.resolve(confirmed);
