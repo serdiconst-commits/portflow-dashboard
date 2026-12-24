@@ -6521,3 +6521,56 @@ button:disabled {
   margin: 0;
   border-radius: 0;
 }
+
+/* Dashboard only. Keep driver screens, login and printed documents unchanged. */
+@media screen {
+  [data-dashboard="compact"] {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  [data-dashboard="compact"] .topbar {
+    min-height: 54px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+  }
+
+  [data-dashboard="compact"] .topbar h1,
+  [data-dashboard="compact"] .settlement-workspace-heading h2,
+  [data-dashboard="compact"] .summary-card p {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+
+  [data-dashboard="compact"] .portal-toggle {
+    margin-bottom: 12px;
+  }
+
+  [data-dashboard="compact"] :is(.primary-btn, .toggle-btn) {
+    font-size: 14px;
+    line-height: 20px;
+    min-height: 38px;
+    padding: 8px 14px;
+  }
+
+  :where([data-dashboard="compact"]) :is(th, td) {
+    font-size: 13px;
+    line-height: 17px;
+    padding: 6px 10px;
+  }
+
+  [data-dashboard="compact"] .dispatch-load-sheet :is(th, td) {
+    font-size: 13px;
+    line-height: 17px;
+    padding-block: 6px;
+  }
+
+  [data-dashboard="compact"] .dispatch-load-sheet td {
+    height: 30px;
+    padding-block: 1px;
+  }
+
+  [data-dashboard="compact"] .dispatch-load-sheet :is(.driver-release-check, .sheet-status, .sheet-paperwork) {
+    vertical-align: middle;
+  }
+}
