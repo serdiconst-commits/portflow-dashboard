@@ -11064,6 +11064,12 @@ const renderDriverLoadCard = (sourceLoad) => {
           {currentMove.instructions && <p>{currentMove.instructions}</p>}
         </div>}
         <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
+        {!completion && currentMove?.chassisPickup?.trim() && (
+          <div className="driver-info-item wide">
+            <span>Chassis Pickup</span>
+            <a href={getGoogleMapsLink(currentMove.chassisPickup)} target="_blank" rel="noopener noreferrer">{currentMove.chassisPickup}</a>
+          </div>
+        )}
         {!chassisStop && <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
           {moveOrigin ? (
@@ -11090,6 +11096,12 @@ const renderDriverLoadCard = (sourceLoad) => {
             <a href={getGoogleMapsLink(load.returnLocation)} target="_blank" rel="noopener noreferrer">
               {load.returnLocation}
             </a>
+          </div>
+        )}
+        {!completion && currentMove?.chassisReturn?.trim() && (
+          <div className="driver-info-item wide">
+            <span>Chassis Termination / Return</span>
+            <a href={getGoogleMapsLink(currentMove.chassisReturn)} target="_blank" rel="noopener noreferrer">{currentMove.chassisReturn}</a>
           </div>
         )}
         <div className="driver-info-item">
@@ -11182,7 +11194,7 @@ const renderDriverLoadCard = (sourceLoad) => {
           onClick={() => handleDriverStatusUpdate(load.id, 'Delivered')}
           disabled={!paperworkComplete || requiresDropAction}
         >
-          {chassisStop ? (currentMove.moveType === 'CHASSIS_PICKUP' ? 'Chassis picked up' : 'Chassis returned') : load.routeRevision ? 'Complete move' : 'Complete'}
+          {load.routeRevision ? 'Complete move' : 'Complete'}
         </button>
       </div>
 

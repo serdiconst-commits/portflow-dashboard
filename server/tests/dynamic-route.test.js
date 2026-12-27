@@ -10,7 +10,7 @@ import {createSettlement} from '../services/driverSettlements.js';
 async function setup(t){
   const db=await createDb();
   t.after(()=>db.close());
-  for(const [table,columns] of Object.entries({loads:['routeRevision','driverReleasedAt','availabilityStatus','billingStatus','isDriverReleased INTEGER'],drivers:['isActive INTEGER'],load_moves:['appointment','instructions'],documents:['moveId']}))
+  for(const [table,columns] of Object.entries({loads:['routeRevision','driverReleasedAt','availabilityStatus','billingStatus','isDriverReleased INTEGER'],drivers:['isActive INTEGER'],load_moves:['appointment','instructions','chassisPickup','chassisReturn'],documents:['moveId']}))
     for(const col of columns) await dbRun(db,`ALTER TABLE ${table} ADD COLUMN ${col}`);
   await dbRun(db,'CREATE UNIQUE INDEX route_order ON load_moves(companyId,loadId,sequence)');
   await dbRun(db,"INSERT INTO drivers(id,companyId,name) VALUES('DRV-C','COMP-A','C')");
@@ -118,4 +118,29 @@ test('chassis stops use one address, require release and keep POD on the last co
   assert.equal(done.moves[3].completedBy,'DRV-A');
   assert.equal(done.moves[3].driverRate,'25');
   assert.deepEqual(done.moves[0],original.moves[0]);
+});
+
+test('optional chassis directions stay on the assigned movement without extra actions or pay',async t=>{
+  const {db,read,save,finish,original}=await setup(t);
+  await save(original,[{...original.moves[1],chassisPickup:'Depot A'}, {...last,chassisReturn:'Depot B'}]);
+  const routed=await read();
+  assert.equal(routed.moves.length,3);
+  const view = driverLoadPayload({...routed,currentMove:routed.moves[1]},'DRV-C');
+  assert.equal(view.currentMove.chassisPickup,'Depot A');
+  assert.equal(view.currentMove.chassisReturn,'');
+  assert.equal(view.currentMove.driverRate,'90');
+  assert.equal(JSON.stringify(view).includes('Depot B'),false);
+  await dbRun(db,"INSERT INTO documents(id,loadId,category,moveId) VALUES('proof','L','POD','second')");
+  await finish(routed,'Delivered');
+  const next=await read();
+  assert.equal(next.moves[2].status,'Assigned');
+  assert.equal(next.driver,'DRV-A');
+  assert.equal(next.moves[2].chassisReturn,'Depot B');
+  assert.equal(next.moves[2].driverRate,'60');
+  const oldClient={...next.moves[2]};
+  delete oldClient.chassisReturn;
+  await save(next,[oldClient]);
+  assert.equal((await read()).moves[2].chassisReturn,'Depot B');
+  await save(await read(),[{...oldClient,chassisReturn:''}]);
+  assert.equal((await read()).moves[2].chassisReturn,'');
 });
