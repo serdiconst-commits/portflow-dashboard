@@ -34,7 +34,7 @@ export default function createDriverPodRoutes(db, { uploadsDir, audit = () => {}
     if (!document) throw fail(409, 'POD is still pending. Retry saving it before sending email.');
     return {pod,document};
   };
-  const publicDocument = d => ({id:d.id,name:d.name,type:d.type,size:d.size,category:d.category,url:`/api/documents/${encodeURIComponent(d.id)}/file`});
+  const publicDocument = d => ({id:d.id,moveId:d.moveId,name:d.name,type:d.type,size:d.size,category:d.category,url:`/api/documents/${encodeURIComponent(d.id)}/file`});
 
   router.get('/:loadId/options', handle(async (req,res) => {
     const load = await access(req);
@@ -44,25 +44,36 @@ export default function createDriverPodRoutes(db, { uploadsDir, audit = () => {}
 
   router.post('/:loadId', handle(async (req,res) => {
     const load = await access(req);
+    const moveId = load.routeRevision ? String(req.body.moveId || '') : '';
     const pod = validatePod(req.body);
     const id = hash(`${req.company.companyId}:${load.id}:${req.user.driverId}:${pod.requestId}`);
     if (pending.has(id)) throw fail(409, 'POD is being saved. Please retry in a moment.');
     pending.add(id);
     try {
-      const payloadHash = hash(JSON.stringify(pod));
+      const payloadHash = hash(JSON.stringify(moveId ? {moveId,pod} : pod));
       const docId = `signed-pod-${id}`;
       await run(db, `INSERT OR IGNORE INTO signed_pods (id,companyId,loadId,driverId,payloadHash,signedAt,documentId,createdAt) VALUES (?,?,?,?,?,?,?,?)`, [id,req.company.companyId,load.id,req.user.driverId,payloadHash,pod.signedAt,docId,new Date().toISOString()]);
       const existing = await get(db, 'SELECT * FROM signed_pods WHERE id = ?', [id]);
       if (existing.payloadHash !== payloadHash) throw fail(409, 'This submission already contains a different signature. Start a new POD.');
       let document = await get(db, 'SELECT * FROM documents WHERE id = ? AND loadId = ?', [docId,load.id]);
       if (!document) {
+        if (load.routeRevision) {
+          const move = await get(db, `SELECT * FROM load_moves WHERE companyId=? AND loadId=?
+            AND status NOT IN ('Completed','Cancelled') ORDER BY sequence LIMIT 1`,[load.companyId,load.id]);
+          if (!move || move.id !== moveId || move.driverId !== req.user.driverId ||
+              load.driver !== req.user.driverId || !Number(load.isDriverReleased))
+            throw fail(409,'Movement changed. Refresh your assignments before signing.');
+          if (load.delivery !== move.destination) load.deliveryLocationName = '';
+          load.delivery = move.destination;
+          load.pickup = move.origin;
+        }
         const company = await get(db, 'SELECT * FROM companies WHERE id = ?', [req.company.companyId]);
         const driver = await get(db, 'SELECT name FROM drivers WHERE id = ? AND companyId = ?', [req.user.driverId,req.company.companyId]);
         const buffer = await buildSignedPodPdf({load,company:company || {},driverName:driver?.name || req.user.name || req.user.driverId,pod});
         const filePath = path.join(uploadsDir, `${docId}.pdf`);
         await fs.writeFile(filePath,buffer);
         const name = `POD-${String(load.id).replace(/[^a-z0-9_-]/gi,'_')}-signed.pdf`;
-        await run(db, 'INSERT OR IGNORE INTO documents (id,loadId,name,size,type,category,filePath,uploadedAt) VALUES (?,?,?,?,?,?,?,?)', [docId,load.id,name,`${(buffer.length/1024).toFixed(1)} KB`,'application/pdf','POD',filePath,new Date().toISOString()]);
+        await run(db, 'INSERT OR IGNORE INTO documents (id,loadId,name,size,type,category,filePath,uploadedAt,moveId) VALUES (?,?,?,?,?,?,?,?,?)', [docId,load.id,name,`${(buffer.length/1024).toFixed(1)} KB`,'application/pdf','POD',filePath,new Date().toISOString(),moveId]);
         document = await get(db, 'SELECT * FROM documents WHERE id = ?', [docId]);
         audit(req,{action:'SIGNED_POD_CREATED',entityType:'DOCUMENT',entityId:load.id,entityLabel:load.containerNumber || load.id,newValue:{documentId:docId,receiverName:pod.receiverName,signedAt:pod.signedAt}});
       }

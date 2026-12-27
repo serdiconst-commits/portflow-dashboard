@@ -1,3 +1,5 @@
+import RoutingMoves from './components/RoutingMoves.jsx';
+import {routeTypes,isRouteDrop,requiresMovePod} from '../shared/routeMoves.js';
 import MaintenanceNotice from './components/MaintenanceNotice.jsx';
 import DriverLoadNavigator from './components/DriverLoadNavigator.jsx';
 import { PerDiemPanel, PerDiemBadge, PerDiemFilters } from './components/PerDiem.jsx';
@@ -907,15 +909,15 @@ const getDocumentCategory = (doc) =>
 
 const requiredDriverDocumentTypes = ['POD'];
 
-const hasRequiredDriverDocuments = (load) => {
-  const uploaded = new Set((load?.documents || []).map(getDocumentCategory));
-  return requiredDriverDocumentTypes.every((docType) => uploaded.has(docType));
-};
-
 const getMissingDriverDocuments = (load) => {
-  const uploaded = new Set((load?.documents || []).map(getDocumentCategory));
-  return requiredDriverDocumentTypes.filter((docType) => !uploaded.has(docType));
+  const move = load?.currentMove;
+  if (load?.routeRevision && move && !requiresMovePod(move.moveType, load.hasNextMove)) return [];
+  const uploaded = new Set((load?.documents || [])
+    .filter(doc => !load?.routeRevision || !move || doc.moveId === move.id)
+    .map(getDocumentCategory));
+  return requiredDriverDocumentTypes.filter(type => !uploaded.has(type));
 };
+const hasRequiredDriverDocuments = load => !getMissingDriverDocuments(load).length;
 
  const getTodayDate = () => getDateStringInAppTimeZone();
 
@@ -1970,6 +1972,8 @@ const handleDriverDocumentUpload = async (loadId) => {
 
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
+    const uploadMove = loadsData.find(l=>l.id===loadId)?.currentMove;
+    if (uploadMove?.id) formData.append('moveId',uploadMove.id);
     formData.append('category', category);
     formData.append('loadNumber', loadId);
 
@@ -5187,14 +5191,14 @@ const getAccountingDeliveryFilterDate = () => {
   return getRelativeDateString(0);
 };
 
-const pickupQueue = loadsData.flatMap((load) =>
+const pickupQueue = loadsData.filter(l=>!l.routeRevision).flatMap((load) =>
   (load.moves || [])
     .filter((move) => ['Waiting Customer', 'Ready for Pickup'].includes(move.status) ||
       (load.workflowType === 'PRE_PULL_LIVE' && load.status === 'Dropped' && move.moveType === 'DELIVERY' && move.status === 'Planned'))
     .map((move) => ({ load, move }))
 );
 
-const selectedPickupReturnMove = (selectedLoad?.moves || []).find(
+const selectedPickupReturnMove = !selectedLoad?.routeRevision && (selectedLoad?.moves || []).find(
   (move) =>
     (move.moveType === 'PICKUP_RETURN' && ['Waiting Customer', 'Ready for Pickup'].includes(move.status)) ||
     (selectedLoad?.workflowType === 'PRE_PULL_LIVE' && move.moveType === 'DELIVERY' && move.status === 'Planned' && selectedLoad.status === 'Dropped')
@@ -7366,6 +7370,8 @@ const uploadDocumentsForLoad = async (loadId, files, category) => {
 
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file));
+    const uploadMove = loadsData.find(l=>l.id===loadId)?.currentMove;
+    if (uploadMove?.id) formData.append('moveId',uploadMove.id);
   formData.append('category', category || 'Other');
 
   const res = await fetch(`${API_BASE}/api/loads/${loadId}/documents`, {
@@ -9665,6 +9671,7 @@ const handleSelectSavedLocation = (field, locationId) => {
   }));
 };
 
+
 const handleDriverStatusUpdate = async (loadId, newStatus, confirmedDrop = false) => {
   if (driverStatusPendingRef.current.has(loadId)) return;
   const loadToUpdate = loadsData.find((load) => load.id === loadId);
@@ -9686,7 +9693,7 @@ const handleDriverStatusUpdate = async (loadId, newStatus, confirmedDrop = false
         Authorization: `Bearer ${authToken}`,
       },
      body: JSON.stringify({
-  status: newStatus,
+  status: newStatus, moveId: loadToUpdate.currentMove?.id, routeRevision: loadToUpdate.routeRevision,
   dropDateTime: newStatus === 'Dropped' ? new Date().toISOString() : '',
 }),
     });
@@ -9720,7 +9727,7 @@ const handleDriverStatusUpdate = async (loadId, newStatus, confirmedDrop = false
     );
 
     await fetchLoads();
-    alert(isEmptyYardMove(loadToUpdate.currentMove) ? `Movement updated: ${data.status || newStatus}` : newStatus === 'Delivered' ? 'Load completed' : `Status updated to ${newStatus}`);
+    alert(loadToUpdate.routeRevision && newStatus!=='In Transit' ? 'Movement completed. Check your assignments for the next move.' : isEmptyYardMove(loadToUpdate.currentMove) ? `Movement updated: ${data.status || newStatus}` : newStatus === 'Delivered' ? 'Load completed' : `Status updated to ${newStatus}`);
   } catch (error) {
     console.error('STATUS UPDATE ERROR:', error);
     alert(`Failed to update status: ${error.message}`);
@@ -10928,7 +10935,7 @@ const getDriverLoadAssignmentOrder = (load = {}) => {
 };
 
 const getDriverLoadAppointmentOrder = (load = {}) => {
-  const rawAppointment = String(load.appointmentTime || '').trim();
+  const rawAppointment = String((load.routeRevision ? load.currentMove?.appointment : load.appointmentTime) || '').trim();
   if (!rawAppointment) return Number.MAX_SAFE_INTEGER;
 
   const appointmentTime = Date.parse(rawAppointment);
@@ -11104,9 +11111,9 @@ const renderDriverLoadCard = (sourceLoad) => {
   const currentMove = load.currentMove || null;
   const moveOrigin = currentMove?.origin || (load.historyKey ? '' : load.pickup);
   const moveDestination = currentMove?.destination || (load.historyKey ? '' : load.delivery);
-  const requiresDropAction = ['PRE_PULL', 'DROP', 'EMPTY_YARD'].includes(currentMove?.moveType);
+  const requiresDropAction = isRouteDrop(currentMove?.moveType);
   const isPickupReturnMove = ['PICKUP_RETURN', 'YARD_RETURN'].includes(currentMove?.moveType) ||
-    (Boolean(completion) && currentMove?.moveType === 'RETURN');
+    ((load.routeRevision || Boolean(completion)) && currentMove?.moveType === 'RETURN');
   const pickupLabel = 'Pick Up Location';
   const destinationLabel = isPickupReturnMove
     ? 'Return Location'
@@ -11115,10 +11122,10 @@ const renderDriverLoadCard = (sourceLoad) => {
       : 'Delivery Location';
   const selectedFile = uploadFileByLoad[load.id] || uploadFileRef.current[load.id];
   const uploadStatus = driverUploadStatusByLoad[load.id];
-  const missingDocuments = getMissingDriverDocuments(load);
+  const optionalPod = load.routeRevision && !requiresMovePod(currentMove?.moveType,load.hasNextMove);
   const paperworkComplete = hasRequiredDriverDocuments(load);
   return (
-    <article key={load.id} className="driver-load-card">
+    <article key={load.historyKey || load.id} className="driver-load-card">
       <div className="driver-load-card-header">
         <div>
           <span className="driver-card-kicker">Load {load.id}</span>
@@ -11133,6 +11140,10 @@ const renderDriverLoadCard = (sourceLoad) => {
       </div>
 
       <div className="driver-info-grid">
+        {currentMove && (load.routeRevision || currentMove.instructions || currentMove.appointment) && <div className="driver-info-item wide">
+          <span>Movement {currentMove.sequence}</span><strong>{routeTypes[currentMove.moveType] || currentMove.moveType}</strong>
+          {currentMove.instructions && <p>{currentMove.instructions}</p>}
+        </div>}
         <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
         <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
@@ -11164,7 +11175,7 @@ const renderDriverLoadCard = (sourceLoad) => {
         )}
         <div className="driver-info-item">
           <span>Appointment</span>
-          <strong>{formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime)}</strong>
+          <strong>{currentMove?.appointment?.replace('T',' ') || (load.routeRevision ? '—' : formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime))}</strong>
         </div>
         <div className="driver-info-item">
           <span>Size</span>
@@ -11182,7 +11193,7 @@ const renderDriverLoadCard = (sourceLoad) => {
           <span>{currentMove?.moveType === 'DROP' ? 'Drop Pay' : isPickupReturnMove ? 'Pickup / Return Pay' : 'Driver Pay'}</span>
           <strong>{completion && currentMove
             ? (String(currentMove.driverRate ?? '').trim() ? formatMoney(parseMoney(currentMove.driverRate)) : '-')
-            : isEmptyYardMove(currentMove) ? formatMoney(parseMoney(currentMove.driverRate))
+            : (load.routeRevision && currentMove) || isEmptyYardMove(currentMove) ? formatMoney(parseMoney(currentMove.driverRate))
             : ['DROP', 'PICKUP_RETURN'].includes(currentMove?.moveType) ? formatMoney(parseMoney(currentMove.driverRate))
             : isDropHookLoad(load)
             ? formatMoney(Number(isHookMoveActive(load) ? load.pickupPay || 0 : load.dropPay || 0))
@@ -11242,7 +11253,7 @@ const renderDriverLoadCard = (sourceLoad) => {
         <button type="button" onClick={() => handleDriverStatusUpdate(load.id, 'In Transit')}>
           Start
         </button>
-        {currentMove?.moveType !== 'YARD_RETURN' && (!isDropHookLoad(load) || !isHookMoveActive(load)) && (
+        {(load.routeRevision ? requiresDropAction : currentMove?.moveType !== 'YARD_RETURN' && (!isDropHookLoad(load) || !isHookMoveActive(load))) && (
           <button type="button" onClick={() => handleDriverStatusUpdate(load.id, 'Dropped')}>{currentMove?.moveType === 'EMPTY_YARD' ? 'Empty · At yard' : currentMove?.moveType === 'PRE_PULL' ? 'Pre-pull · At yard' : 'Dropped'}</button>
         )}
         <button
@@ -11250,7 +11261,7 @@ const renderDriverLoadCard = (sourceLoad) => {
           onClick={() => handleDriverStatusUpdate(load.id, 'Delivered')}
           disabled={!paperworkComplete || requiresDropAction}
         >
-          Complete
+          {load.routeRevision ? 'Complete move' : 'Complete'}
         </button>
       </div>
 
@@ -11263,10 +11274,10 @@ const renderDriverLoadCard = (sourceLoad) => {
         <div className="driver-paperwork-header">
           <div>
             <span>Paperwork</span>
-            <strong>{paperworkComplete ? 'Ready to complete' : 'POD required to complete'}</strong>
+            <strong>{optionalPod ? 'POD optional for this move' : paperworkComplete ? 'Ready to complete' : 'POD required to complete'}</strong>
           </div>
           <span className={paperworkComplete ? 'status-pill active' : 'status-pill inactive'}>
-            {paperworkComplete ? 'Done' : 'Needed'}
+            {optionalPod ? 'Optional' : paperworkComplete ? 'Done' : 'Needed'}
           </span>
         </div>
 
@@ -11451,7 +11462,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
         onCancel={() => setDriverDropLoad(null)}
         onConfirm={() => {
           const current = loadsData.find(load => load.id === driverDropLoad.id);
-          const route = load => JSON.stringify([load?.status, load?.driver, load?.currentMove?.id, load?.currentMove?.destination, load?.delivery, load?.dropLocation]);
+          const route = load => JSON.stringify([load?.routeRevision, load?.status, load?.driver, load?.currentMove?.id, load?.currentMove?.destination, load?.delivery, load?.dropLocation]);
           setDriverDropLoad(null);
           if (!current || route(current) !== route(driverDropLoad)) { alert('This load changed. Review it before confirming the drop.'); return; }
           handleDriverStatusUpdate(current.id, 'Dropped', true);
@@ -11711,7 +11722,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
       ) : (
         <DriverLoadNavigator key={`${currentUser.id}:${driverMobileTab}`} loads={driverVisibleLoads} tab={driverMobileTab}
           driverId={currentUser.driverId} timeZone={company?.companyTimezone || APP_TIME_ZONE} today={getTodayDate()}
-          formatAppointment={load=>formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime)}
+          formatAppointment={load=>load.currentMove?.appointment?.replace('T',' ') || (load.routeRevision ? '—' : formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime))}
           renderDetail={renderDriverLoadCard} />
       )}
       {driverPodLoad && <DriverPodCapture
@@ -14171,12 +14182,14 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                       <div className="quick-actions-grid">
                         <div className="quick-driver-box">
                           <label htmlFor="quick-driver-select">Quick Driver Change</label>
-                          {['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(selectedLoad.workflowType) && getLoadQuickStatusKey(selectedLoad) === 'dropped' ? (
+                          {selectedLoad.routeRevision ? (
+                            <p className="documents-empty">Manage assignments in Routing & Moves.</p>
+                          ) : ['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(selectedLoad.workflowType) && getLoadQuickStatusKey(selectedLoad) === 'dropped' ? (
                             <p className="documents-empty">{selectedLoad.workflowType === 'PRE_PULL_LIVE' ? 'Use Assign Delivery to choose the next driver and delivery pay.' : 'Use Ready for Pickup after adding the return location.'}</p>
                           ) : (
                           <select
   id="quick-driver-select"
-                            disabled={hasOpenEmptyYard(selectedLoad)}
+                            disabled={Boolean(selectedLoad.routeRevision) || hasOpenEmptyYard(selectedLoad)}
   value={normalizeDriverForStorage(selectedLoad.driver)}
   onChange={handleQuickDriverChange}
   className="quick-driver-select"
@@ -14228,7 +14241,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           <label htmlFor="quick-status-select">Quick Status Change</label>
                           <select
                             id="quick-status-select"
-                            disabled={hasOpenEmptyYard(selectedLoad)}
+                            disabled={Boolean(selectedLoad.routeRevision) || hasOpenEmptyYard(selectedLoad)}
                             value={getLoadQuickStatus(selectedLoad)}
                             onChange={handleQuickStatusChange}
                             className="quick-driver-select"
@@ -14243,10 +14256,13 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                         </div>
                       </div>
 
-                      <EmptyYardReturn key={selectedLoad.id} load={selectedLoad} drivers={driversList} locations={locations}
-                        formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={fetchLoads} />
+                      {['dispatcher','manager','admin','owner','carrier'].includes(getNormalizedRole(currentUser?.role)) &&
+                        <RoutingMoves key={selectedLoad.id} load={selectedLoad} drivers={driversList} locations={locations}
+                          formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={fetchLoads} demo={isDemoMode} />}
+                      {!selectedLoad.routeRevision && <EmptyYardReturn key={selectedLoad.id} load={selectedLoad} drivers={driversList} locations={locations}
+                        formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={fetchLoads} />}
 
-                      {!hasOpenEmptyYard(selectedLoad) && ['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(String(selectedLoad.workflowType || '').trim().toUpperCase()) &&
+                      {!selectedLoad.routeRevision && !hasOpenEmptyYard(selectedLoad) && ['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(String(selectedLoad.workflowType || '').trim().toUpperCase()) &&
                         getLoadQuickStatusKey(selectedLoad) === 'dropped' && (
                           <section className="ready-pickup-callout">
                             <div>
