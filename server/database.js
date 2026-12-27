@@ -811,6 +811,11 @@ db.run(`
     FOREIGN KEY (loadId) REFERENCES loads(id) ON DELETE CASCADE
   )
 `);
+for (const [table, column] of [['loads','routeRevision'], ['load_moves','appointment'], ['load_moves','instructions']]) {
+  db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT DEFAULT ''`, error => {
+    if (error && !/duplicate column name/i.test(error.message)) console.error('Route migration failed', error.message);
+  });
+}
 db.run(`
   CREATE INDEX IF NOT EXISTS idx_load_moves_company_load
   ON load_moves(companyId, loadId, sequence)
@@ -1090,6 +1095,9 @@ db.run(`
       )
     `);
 
+    db.run(`ALTER TABLE documents ADD COLUMN moveId TEXT DEFAULT ''`, err => {
+      if (err && !err.message.includes('duplicate column')) console.error(err.message);
+    });
     db.run(`ALTER TABLE documents ADD COLUMN portHoustonMetadataJson TEXT`, (err) => {
       if (err && !err.message.includes('duplicate column')) console.error('Error adding EIR provenance:', err.message);
     });

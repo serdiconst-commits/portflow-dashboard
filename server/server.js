@@ -1,3 +1,5 @@
+import { mountDynamicRoutes } from './services/dynamicRoute.js';
+import { dbGet as routeGet, dbRun as routeRun } from './services/dbUtils.js';
 import { driverLoadPayload } from '../shared/driverLoadPayload.js';
 import { mountPerDiemRoutes, capturePortOutDay, markPerDiemRestored } from './services/perDiem.js';
 import { prepareDropPickCreationPay } from '../shared/dropPickPay.js';
@@ -1225,6 +1227,7 @@ const getLoadMoveTemplates = (load = {}) => {
 };
 
 const syncLoadMoves = (load, callback, previousLoad) => {
+  if (load.routeRevision) return callback(null);
   const now = new Date().toISOString();
   db.all(
     `SELECT * FROM load_moves WHERE companyId = ? AND loadId = ? ORDER BY sequence ASC`,
@@ -1292,7 +1295,7 @@ const attachMovesToLoads = (loads, callback) => {
       }, {});
       callback(null, loads.map((load) => {
         const storedMoves = movesByLoad[load.id] || [];
-        const loadMoves = storedMoves.map((move) => ({ ...move, origin: movementPickupOrigin(move, storedMoves) }));
+        const loadMoves = load.routeRevision ? storedMoves : storedMoves.map((move) => ({ ...move, origin: movementPickupOrigin(move, storedMoves) }));
         const currentMove =
           loadMoves.find((move) => ['Arrived at Pickup', 'Loaded', 'In Transit', 'Assigned'].includes(move.status)) ||
           loadMoves.find((move) => !['Completed', 'Cancelled'].includes(move.status)) ||
@@ -4373,6 +4376,7 @@ console.log('POST /api/customers body:', req.body);
 });
 mountPerDiemRoutes(app, { db, authenticate, requireRoles, dispatchLocationRoles, writeAuditLog });
 
+mountDynamicRoutes(app, { db, authenticate, requireRoles, dispatchLocationRoles, writeAuditLog, hasRequiredCompletionDocuments });
 mountEmptyYardRoutes(app, { db, authenticate, requireRoles, dispatchLocationRoles, writeAuditLog, hasRequiredCompletionDocuments });
 
 app.put('/api/loads/:id/extra-charges', authenticate, requireRoles(movePayRoles), createLoadExtraChargesHandler(db, writeAuditLog));
@@ -4413,6 +4417,12 @@ app.put('/api/loads/:id', authenticate, requireRoles(movePayRoles), (req, res) =
         return res.status(404).json({ error: 'Load not found' });
       }
 
+      if (existingLoad.routeRevision) {
+        const locked = ['driver','status','workflowType','dropDateTime','droppedBy','dropLocation','driverRate'];
+        if (locked.some(k => l[k] !== undefined && String(l[k] ?? '') !== String(existingLoad[k] ?? '')))
+          return res.status(409).json({error:'Use Routing & Moves to change movement details.'});
+        for (const k of locked) l[k] = existingLoad[k];
+      }
       const nextWorkflowType = normalizeLoadWorkflow(l.workflowType || existingLoad.workflowType);
 
       normalizeDriverAssignment(companyId, l.driver, (driverErr, normalizedDriver) => {
@@ -4438,7 +4448,7 @@ app.put('/api/loads/:id', authenticate, requireRoles(movePayRoles), (req, res) =
             return res.status(500).json({ error: droppedByErr.message });
           }
 
-      const nextStatus = driverChanged
+      const nextStatus = existingLoad.routeRevision ? existingLoad.status : driverChanged
         ? 'Dispatched'
         : getStatusAfterDriverAssignment(normalizedDriver, l.status, existingLoad.status || 'Pending');
 
@@ -6159,7 +6169,7 @@ app.post('/api/loads/:id/documents', authenticate, upload.array('files'), async 
   try {
     const loadRow = await new Promise((resolve, reject) => {
       db.get(
-        `SELECT id, containerNumber FROM loads WHERE id = ? AND companyId = ?`,
+        `SELECT id, containerNumber, routeRevision, driver, isDriverReleased FROM loads WHERE id = ? AND companyId = ?`,
         [loadId, companyId],
         (err, row) => (err ? reject(err) : resolve(row))
       );
@@ -6169,6 +6179,18 @@ app.post('/api/loads/:id/documents', authenticate, upload.array('files'), async 
       return res.status(404).json({ error: 'Load not found' });
     }
 
+    let moveId = String(req.body.moveId || '').trim();
+    if (loadRow.routeRevision) {
+      const active = await routeGet(db, `SELECT id,driverId FROM load_moves WHERE companyId=? AND loadId=?
+        AND status NOT IN ('Completed','Cancelled') ORDER BY sequence LIMIT 1`,[companyId,loadId]);
+      if (req.user.role === 'driver' && (!active || active.driverId !== req.user.driverId ||
+          loadRow.driver !== req.user.driverId || !Number(loadRow.isDriverReleased) || moveId !== active.id))
+        return res.status(409).json({error:'Movement changed. Refresh your assignments before uploading.'});
+      if (!moveId && category.toUpperCase() === 'POD') moveId = active?.id || '';
+    }
+    if (moveId && !await routeGet(db, `SELECT id FROM load_moves WHERE id=? AND companyId=? AND loadId=?
+      AND (? != 'driver' OR driverId=?)`,[moveId,companyId,loadId,req.user.role,req.user.driverId || '']))
+      return res.status(409).json({error:'Movement unavailable.'});
     const docs = [];
 
     for (const f of files) {
@@ -6214,26 +6236,11 @@ app.post('/api/loads/:id/documents', authenticate, upload.array('files'), async 
         savedMimeType = 'application/pdf';
       }
 
-      db.run(
-        `INSERT INTO documents (id, loadId, name, size, type, category, filePath, uploadedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          loadId,
-          savedName,
-          `${(fs.statSync(savedPath).size / 1024).toFixed(1)} KB`,
-          savedMimeType,
-          category,
-          savedPath,
-          new Date().toISOString(),
-        ],
-        (err) => {
-          if (err) {
-            console.error('Error saving document record:', err.message);
-          }
-        }
-      );
+      await routeRun(db,`INSERT INTO documents (id, loadId, name, size, type, category, filePath, uploadedAt, moveId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,[id,loadId,savedName,`${(fs.statSync(savedPath).size / 1024).toFixed(1)} KB`,
+          savedMimeType,category,savedPath,new Date().toISOString(),moveId]);
       docs.push({
+        moveId,
         id,
         name: savedName,
         size: `${(fs.statSync(savedPath).size / 1024).toFixed(1)} KB`,

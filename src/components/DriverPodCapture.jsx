@@ -48,7 +48,8 @@ function SignaturePad({ value, onChange, disabled }) {
 const blankDraft = () => ({requestId: crypto.randomUUID(), receiverName:'', notes:'', signature:[], signedAt:'', locked:false});
 
 export default function DriverPodCapture({ load, actorKey, apiBase, authToken, onSaved, onClose }) {
-  const storageKey = `portflow:receiver-pod:${actorKey}:${load.id}`;
+  const moveId = load.routeRevision ? load.currentMove?.id : '';
+  const storageKey = `portflow:receiver-pod:${actorKey}:${load.id}` + (moveId ? ':' + moveId : '');
   const [draft,setDraft] = useState(() => { try { const saved = JSON.parse(localStorage.getItem(storageKey)); return saved?.requestId ? saved : blankDraft(); } catch { return blankDraft(); } });
   const [busy,setBusy] = useState('');
   const [error,setError] = useState('');
@@ -96,7 +97,7 @@ export default function DriverPodCapture({ load, actorKey, apiBase, authToken, o
     const submitted = {...draft,locked:true,signedAt:draft.signedAt || new Date().toISOString()};
     update(submitted); actionRunning.current = true; setBusy('save'); setError('');
     try {
-      const data = await request(endpoint,submitted);
+      const data = await request(endpoint,{...submitted,moveId});
       update({saved:data,signature:[],notes:'',locked:true});
       onSaved(data.document);
     } catch(e) { if (e.status === 400) update({locked:false}); setError(e.name === 'TimeoutError' || e.name === 'TypeError' ? 'Upload not confirmed. Your signature is kept. Tap Retry upload when connected.' : e.message); }
@@ -124,7 +125,7 @@ export default function DriverPodCapture({ load, actorKey, apiBase, authToken, o
   return createPortal(<dialog ref={dialog} className="driver-pod-dialog" aria-labelledby="driver-pod-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
     <div className="pod-modal-header"><div><span className="pod-eyebrow">PORTFLOW · DELIVERY</span><h2 id="driver-pod-title">{saved ? 'POD saved' : 'Proof of delivery'}</h2></div><button type="button" className="pod-close" aria-label="Close POD" disabled={Boolean(busy)} onClick={onClose}>×</button></div>
     <div className="pod-modal-body">
-      <div className="pod-load-summary"><div><span>LOAD #</span><strong>{load.id}</strong></div><div><span>CONTAINER</span><strong>{load.containerNumber || '—'}</strong></div><div className="pod-summary-wide"><span>DELIVER TO</span><strong>{load.deliveryLocationName || 'Delivery location'}</strong><p>{load.delivery || 'Delivery location not provided'}</p></div></div>
+      <div className="pod-load-summary"><div><span>LOAD #</span><strong>{load.id}</strong></div><div><span>CONTAINER</span><strong>{load.containerNumber || '—'}</strong></div><div className="pod-summary-wide"><span>DELIVER TO</span><strong>{load.deliveryLocationName || 'Delivery location'}</strong><p>{(moveId ? load.currentMove.destination : load.delivery) || 'Delivery location not provided'}</p></div></div>
       {storageError && <p className="pod-notice" role="alert">Device storage is unavailable. Keep this screen open until the POD is saved.</p>}
       {!online && <p className="pod-notice" role="status">Offline · {saved ? 'POD already saved. Email needs a connection.' : 'You can collect the signature and retry uploading when connected.'}</p>}
       {error && <p className="pod-error" role="alert">{error}</p>}

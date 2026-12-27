@@ -21,7 +21,7 @@ async function fixture(t) {
   await sql(db,'CREATE TABLE companies (id TEXT PRIMARY KEY,name TEXT,companyTimezone TEXT)');
   await sql(db,'CREATE TABLE drivers (id TEXT,companyId TEXT,name TEXT)');
   await sql(db,'CREATE TABLE customers (companyId TEXT,name TEXT,email TEXT)');
-  await sql(db,'CREATE TABLE documents (id TEXT PRIMARY KEY,loadId TEXT,name TEXT,size TEXT,type TEXT,category TEXT,filePath TEXT,uploadedAt TEXT)');
+  await sql(db,'CREATE TABLE documents (id TEXT PRIMARY KEY,loadId TEXT,name TEXT,size TEXT,type TEXT,category TEXT,filePath TEXT,uploadedAt TEXT,moveId TEXT)');
   await sql(db,signedPodSchema); await sql(db,podEmailSchema);
   await sql(db,'INSERT INTO companies VALUES (?,?,?)',['C1','Test Carrier','America/Chicago']);
   await sql(db,'INSERT INTO drivers VALUES (?,?,?)',['D1','C1','Test Driver']);
@@ -99,4 +99,24 @@ test('missing and malformed signature data is rejected before documents are writ
 test('long delivery text and notes paginate without PDF font failures',async()=>{
   const pdf=await buildSignedPodPdf({load:{id:'LD-TEST',customer:'配送 / Cliente José',delivery:'Long address '.repeat(80)},company:{name:'Test Company',companyTimezone:'invalid'},driverName:'Driver',pod:validatePod({...draft(),notes:'Delivery condition. '.repeat(30)})});
   assert.ok((await PDFDocument.load(pdf)).getPageCount()>1);
+});
+
+test('route signatures apply only to the released movement and retries keep the original receipt',async t=>{
+  const f=await fixture(t);
+  for(const col of ['routeRevision TEXT','isDriverReleased INTEGER'])
+    await sql(f.db,'ALTER TABLE loads ADD COLUMN '+col);
+  for(const col of ['id TEXT','sequence INTEGER','origin TEXT','destination TEXT'])
+    await sql(f.db,'ALTER TABLE load_moves ADD COLUMN '+col);
+  await sql(f.db,"UPDATE loads SET routeRevision='r1',isDriverReleased=0");
+  await sql(f.db,"INSERT INTO load_moves VALUES ('LD-001','C1','D1','Assigned','m1',1,'Port','Depot')");
+  const body={...draft(),moveId:'m1'};
+  assert.equal((await f.call('LD-001',body)).status,409);
+  await sql(f.db,'UPDATE loads SET isDriverReleased=1');
+  const signed=await f.call('LD-001',body);
+  assert.equal(signed.status,200);
+  assert.equal(signed.data.document.moveId,'m1');
+  await sql(f.db,"UPDATE load_moves SET status='Completed'");
+  assert.deepEqual((await f.call('LD-001',body)).data,signed.data);
+  assert.equal((await f.call('LD-001',{...body,moveId:'m2'})).status,409);
+  assert.equal((await get(f.db,'SELECT COUNT(*) n FROM documents')).n,1);
 });

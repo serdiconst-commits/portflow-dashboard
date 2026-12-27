@@ -23,6 +23,6 @@ export default function DriverLoadNavigator({loads,tab,driverId,timeZone,today,f
  <span className="driver-load-summary-top"><strong>{load.containerNumber || 'Container pending'}</strong><span aria-hidden="true">›</span></span>
  <span className="driver-load-summary-meta">{load.id} · {driverMoveLabel(load)} · {load.status || 'Assigned'}</span>
  <span className="driver-load-summary-route">{load.currentMove?.origin || (!load.historyKey && load.pickup) || 'Pickup pending'} → {load.currentMove?.destination || (!load.historyKey && load.delivery) || 'Destination pending'}</span>
- {tab!=='completed'&&load.appointmentTime&&<span className="driver-load-summary-time">{formatAppointment(load)}</span>}
+ {tab!=='completed'&&(load.routeRevision ? load.currentMove?.appointment : load.appointmentTime)&&<span className="driver-load-summary-time">{formatAppointment(load)}</span>}
  </button>)}</div></section>)}</section>;
 }

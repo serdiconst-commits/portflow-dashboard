@@ -1,0 +1,12 @@
+.route-panel,.route-dialog fieldset{margin:14px 0;padding:14px;border:1px solid var(--pf-border,#cad6df);border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.route-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.route-summary{border-top:1px solid var(--pf-border,#cad6df);margin-top:10px;padding-top:10px}
+.route-dialog{width:min(790px,95vw);max-height:90svh;overflow:auto;border:0;padding:22px;border-radius:16px;background:var(--pf-surface,white);color:var(--pf-text,#162033);font:inherit}
+.route-dialog::backdrop{background:#07182c99}
+.route-dialog legend,.route-dialog label{font-weight:700;font-size:13px}
+.route-dialog p,.route-dialog small{display:block;margin:10px 0}
+.route-dialog button,.route-dialog input,.route-dialog select{padding:8px 10px;border:1px solid var(--pf-border,#cad6df);border-radius:7px;font-size:14px;max-width:100%}
+.route-dialog button{cursor:pointer}
+.route-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;margin-top:10px}
+.route-fields input,.route-fields select{display:block;width:100%;margin-top:4px}
+.route-dialog [role=alert]{color:var(--pf-red-text,#ab302d);font-weight:700}
