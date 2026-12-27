@@ -1,3 +1,4 @@
+import { hasNextCargoMove } from './routeMoves.js';
 const normalize=value=>String(value || '').trim().toLowerCase();
 const fields=['routeRevision','id','loadDate','referenceNumber','poNumber','pickupNumber','returnNumber','reservationNumber','appointmentNumber','driver','truck','pickup','delivery','deliveryType','workflowType','appointmentTime','eta','returnLocation','nextMoveType','dropType','dropLocation','droppedBy','dropDateTime','containerNumber','streetTurn','bookingNumber','loadType','beginReceiving','exportCutoff','shipLine','chassisNumber','sealNumber','containerSize','driverRate','status','availabilityStatus','paperwork','hookReadyAt','dropMoveStatus','pickupMoveStatus','movementMode','miles','isDriverReleased','completedAt','createdAt'];
 const moveFields=['appointment','instructions','id','loadId','sequence','moveType','status','origin','destination','driverId','driverRate','assignedAt','startedAt','completedAt','completedBy','readyAt'];
@@ -12,6 +13,7 @@ export function driverLoadPayload(load,driverId) {
  const current=load.currentMove;
  if(Object.hasOwn(load,'currentMove'))result.currentMove=current && own(current)?pick(current,moveFields):current && !current.driverId && !current.completedBy?{...pick(current,moveFields.filter(key=>key!=='driverRate')),driverRate:''}:null;
  if(load.routeRevision && result.currentMove) {
+   result.hasNextCargoMove=hasNextCargoMove(load.moves,current);
    result.hasNextMove=load.moves.some(m=>m.sequence>current.sequence && !['Completed','Cancelled'].includes(m.status));
    result.moves=result.moves.filter(m=>m.status==='Completed' || m.id===current.id);
  }

@@ -14,3 +14,4 @@
 .edit-routing > summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--pf-blue-text,#0f172a)}
 .edit-routing > summary::marker{color:var(--pf-muted,#64748b)}
 .edit-routing > p{margin:10px 0 0;font-size:13px;color:var(--pf-muted,#64748b)}
+.route-chassis-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}

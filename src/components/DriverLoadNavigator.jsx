@@ -1,4 +1,5 @@
 import { useLayoutEffect,useMemo,useRef,useState } from 'react';
+import { isChassisMove, chassisAction } from '../../shared/routeMoves.js';
 import { groupDriverLoads,driverMoveLabel } from '../utils/driverLoadList.js';
 import './DriverLoadNavigator.css';
 const entryKey = load => load.historyKey || load.id;
@@ -22,7 +23,7 @@ export default function DriverLoadNavigator({loads,tab,driverId,timeZone,today,f
  return <section className="driver-compact-loads" aria-label="Loads grouped by day">{groups.map(({day,loads:items})=><section key={day || 'undated'} className="driver-load-day"><h2>{dayLabel(day)}</h2><div>{items.map(load=><button id={`driver-summary-${entryKey(load)}`} key={entryKey(load)} type="button" className="driver-load-summary" onClick={()=>{listScroll.current=window.scrollY;focusId.current=entryKey(load);setSelectedId(entryKey(load));}} aria-label={`Open load ${load.containerNumber || load.id}, ${load.id}`}>
  <span className="driver-load-summary-top"><strong>{load.containerNumber || 'Container pending'}</strong><span aria-hidden="true">›</span></span>
  <span className="driver-load-summary-meta">{load.id} · {driverMoveLabel(load)} · {load.status || 'Assigned'}</span>
- <span className="driver-load-summary-route">{load.currentMove?.origin || (!load.historyKey && load.pickup) || 'Pickup pending'} → {load.currentMove?.destination || (!load.historyKey && load.delivery) || 'Destination pending'}</span>
+ <span className="driver-load-summary-route">{isChassisMove(load.currentMove?.moveType) ? chassisAction(load.currentMove.moveType) + " at " : (load.currentMove?.origin || (!load.historyKey && load.pickup) || 'Pickup pending') + ' → '}{load.currentMove?.destination || (!load.historyKey && load.delivery) || 'Destination pending'}</span>
  {tab!=='completed'&&(load.routeRevision ? load.currentMove?.appointment : load.appointmentTime)&&<span className="driver-load-summary-time">{formatAppointment(load)}</span>}
  </button>)}</div></section>)}</section>;
 }

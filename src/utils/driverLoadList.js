@@ -1,4 +1,4 @@
-import { routeTypes } from '../../shared/routeMoves.js';
+import { routeTypes, isChassisMove } from '../../shared/routeMoves.js';
 import { normalizePortDateTime } from '../../shared/exportReceiving.js';
 import { getDriverCompletion } from './driverCompletedLoads.js';
 export function driverListDay(load,tab,driverId,timeZone='America/Chicago') {
@@ -16,6 +16,6 @@ export function groupDriverLoads(loads,tab,driverId,timeZone) {
 }
 export function driverMoveLabel(load) {
  const type=load.currentMove?.moveType;
- if(load.routeRevision && routeTypes[type])return routeTypes[type].toUpperCase();
+ if((load.routeRevision || isChassisMove(type)) && routeTypes[type])return routeTypes[type].toUpperCase();
  return ({DROP:'DROP',PRE_PULL:'PRE-PULL',PICKUP_RETURN:'PICKUP / RETURN',EMPTY_YARD:'EMPTY TO YARD',YARD_RETURN:'RETURN TO PORT',RETURN:'RETURN',DELIVERY:'DELIVERY',LIVE_DELIVERY:'DELIVERY'})[type] || 'LOAD';
 }

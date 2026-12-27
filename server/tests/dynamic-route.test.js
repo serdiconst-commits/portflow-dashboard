@@ -80,3 +80,42 @@ test('reordering two stops for the same driver requires a fresh dispatch release
   await save(await read(),[{...last,driverId:'DRV-C'},original.moves[1]]);
   assert.equal((await read()).isDriverReleased,0);
 });
+
+test('chassis stops use one address, require release and keep POD on the last container move', async t => {
+  const {db, read, save, finish, original} = await setup(t);
+  await dbRun(db,"UPDATE loads SET status='Dispatched'");
+  await dbRun(db,"UPDATE load_moves SET status='Assigned',startedAt='' WHERE id='second'");
+  const pickup = {moveType:'CHASSIS_PICKUP',destination:'Depot A',instructions:'Gate 2',
+    driverId:'DRV-C',driverRate:'0',appointment:'2026-12-28T07:00'};
+  const termination = {...pickup,moveType:'CHASSIS_RETURN',destination:'Depot B',driverId:'DRV-A',driverRate:'25'};
+  const cargo = {...original.moves[1],moveType:'RETURN'};
+  await assert.rejects(save(await read(),[{...pickup,destination:' '},cargo]),/chassis/);
+  await save(await read(),[pickup,cargo,termination]);
+  const release = async () => {
+    await dbRun(db,'UPDATE loads SET isDriverReleased=1');
+    return read();
+  };
+  await assert.rejects(finish(await read(),'Delivered'),/released/);
+  const start = await release();
+  const view = driverLoadPayload({...start,currentMove:start.moves[1]},'DRV-C');
+  assert.equal(view.currentMove.destination,'Depot A');
+  assert.equal(view.currentMove.instructions,'Gate 2');
+  assert.equal(view.currentMove.appointment,pickup.appointment);
+  assert.equal(view.currentMove.driverRate,'0');
+  await finish(start,'Delivered');
+  const back = await release();
+  assert.equal(back.status,'Dispatched');
+  assert.equal(driverLoadPayload({...back,currentMove:back.moves[2]},'DRV-C').hasNextCargoMove,false);
+  await assert.rejects(finish(back,'Delivered'),/POD/);
+  await dbRun(db,"INSERT INTO documents(id,loadId,category,moveId) VALUES('proof','L','POD','second')");
+  await finish(back,'Delivered');
+  const end = await release();
+  assert.equal(end.moves[3].destination,'Depot B');
+  await assert.rejects(finish(end,'Delivered'),/released/);
+  await finish(end,'Delivered','DRV-A');
+  const done = await read();
+  assert.equal(done.status,'Delivered');
+  assert.equal(done.moves[3].completedBy,'DRV-A');
+  assert.equal(done.moves[3].driverRate,'25');
+  assert.deepEqual(done.moves[0],original.moves[0]);
+});
