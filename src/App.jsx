@@ -4019,6 +4019,7 @@ const fetchLoads = async () => {
       if (prev && data.some((load) => load.id === prev)) return prev;
       return data[0].id;
     });
+    return loadsWithPaperwork;
   } catch (error) {
     console.error('Error loading loads:', error);
   }
@@ -5757,6 +5758,25 @@ const result = await createLoadCopies(payload, copies, async (copy) => {
     setLoadCreating(false);
   }
 };
+// Route actions save independently. Keep unrelated draft edits and update the
+// baseline so Save Changes cannot send the previous driver or pay back.
+const routeEditFields = ['driver', 'truck', 'driverRate', 'status', 'availabilityStatus',
+  'workflowType', 'dropDateTime', 'dropLocation', 'droppedBy', 'returnLocation'];
+const hasRouteDraft = () => isEditing && editingLoad && selectedLoad && routeEditFields.some(key => {
+  const saved = key === 'driver' ? normalizeDriverForStorage(selectedLoad.driver) : selectedLoad[key];
+  return (editingLoad[key] ?? '') !== (saved ?? '');
+});
+const refreshEditedRoute = async () => {
+  const id = editingLoad.id;
+  const updated = (await fetchLoads())?.find(load => load.id === id);
+  if (!updated) throw new Error('Movement saved. Reload the load before making more changes.');
+  if (editLoadBaseline.current?.id !== id) return;
+  const keys = [...routeEditFields, 'routeRevision', 'moves', 'currentMove', 'isDriverReleased', 'driverReleasedAt'];
+  const changes = Object.fromEntries(keys.map(key => [key, updated[key]]));
+  editLoadBaseline.current = { ...editLoadBaseline.current, ...changes };
+  setEditingLoad(prev => prev?.id === id ? { ...prev, ...changes } : prev);
+};
+
 const handleEditClick = (event) => {
   event?.preventDefault?.();
   event?.stopPropagation?.();
@@ -5779,7 +5799,7 @@ const handleEditClick = (event) => {
   window.setTimeout(() => {
     const drawer = document.querySelector('.load-details-drawer.open');
     if (drawer) drawer.scrollTop = 0;
-    document.getElementById('load-edit-form')?.scrollIntoView({
+    document.getElementById('load-edit-start')?.scrollIntoView({
       behavior: 'smooth',
       block: 'start',
     });
@@ -5913,6 +5933,11 @@ const payload = {
     ? getStatusAfterDriverAssignment(updatedLoad.driver, updatedLoad.status) : updatedLoad.status,
 };
 
+if (originalLoad.routeRevision) {
+  for (const key of ['driver','driverRate','status','workflowType','dropDateTime','dropLocation','droppedBy']) {
+    payload[key] = originalLoad[key];
+  }
+}
 const changes = getLoadEditChanges(originalLoad, payload, getDriverLabel);
 if (!changes.length) {
   alert('No changes to save.');
@@ -13941,6 +13966,23 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                   </div>
 
                   {isEditing && editingLoad ? (
+                    <div id="load-edit-start">
+                      {['dispatcher','manager','admin','owner','carrier'].includes(getNormalizedRole(currentUser?.role)) && (
+                        <details className="edit-load-group edit-routing" key={selectedLoad.id}>
+                          <summary>Routing &amp; Moves</summary>
+                          {hasRouteDraft() ? (
+                            <p>Save your assignment or route changes before editing movements.</p>
+                          ) : (
+                            <>
+                              <p>Route changes save separately from the rest of this load.</p>
+                              <RoutingMoves load={selectedLoad} drivers={driversList} locations={locations}
+                                formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={refreshEditedRoute} demo={isDemoMode} />
+                              {!selectedLoad.routeRevision && <EmptyYardReturn load={selectedLoad} drivers={driversList} locations={locations}
+                                formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={refreshEditedRoute} />}
+                            </>
+                          )}
+                        </details>
+                      )}
                     <form id="load-edit-form" className="load-form" onSubmit={handleUpdateLoad}>
                       <div className="edit-load-group">
                         <div className="edit-load-group-header">
@@ -14080,14 +14122,14 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           <span>Drop type, location, driver, and drop time</span>
                         </div>
                         <div className="edit-load-grid">
-                          <label className="edit-load-field"><span>Load Workflow</span><select name="workflowType" value={editingLoad.workflowType || 'LIVE_DELIVERY'} onChange={handleEditInputChange}>
+                          <label className="edit-load-field"><span>Load Workflow</span><select name="workflowType" disabled={Boolean(editingLoad.routeRevision)} value={editingLoad.workflowType || 'LIVE_DELIVERY'} onChange={handleEditInputChange}>
                             <option value="LIVE_DELIVERY">Live Delivery</option>
                             <option value="PRE_PULL_LIVE">Pre-Pull Live Load</option>
                             <option value="DROP_AND_PICK">Drop &amp; Pick</option>
                           </select></label>
                           {editingLoad.workflowType === 'PRE_PULL_LIVE' && !LEGACY_DROP_HOOK_UI_ENABLED && (
                             <label className="edit-load-field"><span>Pre-pull yard (can be added later)</span>
-                              <input name="dropLocation" value={editingLoad.dropLocation || ''} onChange={handleEditInputChange} placeholder="Pre-pull drop location" />
+                              <input name="dropLocation" disabled={Boolean(editingLoad.routeRevision)} value={editingLoad.dropLocation || ''} onChange={handleEditInputChange} placeholder="Pre-pull drop location" />
                             </label>
                           )}
                           {LEGACY_DROP_HOOK_UI_ENABLED ? <>
@@ -14100,8 +14142,8 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                             <option value="Delivery">Next Move: Delivery</option>
                             <option value="Return">Next Move: Return</option>
                           </select>
-                          <input type="text" name="dropLocation" placeholder="Drop Location" value={editingLoad.dropLocation || ''} onChange={handleEditInputChange} />
-                          <select name="droppedBy" value={editingLoad.droppedBy || ''} onChange={handleEditInputChange}>
+                          <input type="text" name="dropLocation" disabled={Boolean(editingLoad.routeRevision)} placeholder="Drop Location" value={editingLoad.dropLocation || ''} onChange={handleEditInputChange} />
+                          <select name="droppedBy" disabled={Boolean(editingLoad.routeRevision)} value={editingLoad.droppedBy || ''} onChange={handleEditInputChange}>
                             <option value="">Select Dropped By</option>
                             {driversList.map((d) => (
                               <option key={d.id} value={d.id}>
@@ -14111,12 +14153,12 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           </select>
                           <label className="edit-load-field">
                             <span>Drop Date/Time</span>
-                            <input type="datetime-local" name="dropDateTime" value={normalizeDateTimeInputValue(editingLoad.dropDateTime)} onChange={handleEditInputChange} />
+                            <input type="datetime-local" name="dropDateTime" disabled={Boolean(editingLoad.routeRevision)} value={normalizeDateTimeInputValue(editingLoad.dropDateTime)} onChange={handleEditInputChange} />
                           </label>
                           </> : (
                             <div className="edit-load-field edit-load-wide">
                               <label>Drop Date/Time
-                                <input type="datetime-local" name="dropDateTime" value={normalizeDateTimeInputValue(editingLoad.dropDateTime)} onChange={handleEditInputChange} />
+                                <input type="datetime-local" name="dropDateTime" disabled={Boolean(editingLoad.routeRevision)} value={normalizeDateTimeInputValue(editingLoad.dropDateTime)} onChange={handleEditInputChange} />
                               </label>
                               <small>Updates the completed drop movement date and its payroll period.</small>
                               <span>Automatic movement history</span>
@@ -14136,7 +14178,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           <span>Assignment, availability, rates, and notes</span>
                         </div>
                         <div className="edit-load-grid">
-                          <select name="driver" value={editingLoad?.driver || ''} onChange={handleEditInputChange}>
+                          <select name="driver" disabled={Boolean(editingLoad.routeRevision)} value={editingLoad?.driver || ''} onChange={handleEditInputChange}>
                             <option value="">Select Driver</option>
                             {driversList.map((d) => (
                               <option key={d.id} value={d.id}>
@@ -14151,10 +14193,10 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           </label>
                           <label className="edit-load-field">
                             <span>Driver Rate</span>
-                            <input type="text" name="driverRate" placeholder="Driver Rate" value={editingLoad.driverRate} onChange={handleEditInputChange} />
+                            <input type="text" name="driverRate" disabled={Boolean(editingLoad.routeRevision)} placeholder="Driver Rate" value={editingLoad.driverRate} onChange={handleEditInputChange} />
                           </label>
 
-                      <select name="status" value={editingLoad.status} onChange={handleEditInputChange}>
+                      <select name="status" disabled={Boolean(editingLoad.routeRevision)} value={editingLoad.status} onChange={handleEditInputChange}>
                        <option value="Dispatched">Dispatched</option>
 <option value="In Transit">In Transit</option>
 <option value="Dropped">Dropped</option>
@@ -14176,6 +14218,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                       </div>
 
                     </form>
+                    </div>
                   ) : (
                     <>
                       {renderLoadLocationEditor(selectedLoad, 'details', 'Edit Load Locations')}
@@ -14183,7 +14226,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                         <div className="quick-driver-box">
                           <label htmlFor="quick-driver-select">Quick Driver Change</label>
                           {selectedLoad.routeRevision ? (
-                            <p className="documents-empty">Manage assignments in Routing & Moves.</p>
+                            <p className="documents-empty">Manage assignments in Edit Load.</p>
                           ) : ['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(selectedLoad.workflowType) && getLoadQuickStatusKey(selectedLoad) === 'dropped' ? (
                             <p className="documents-empty">{selectedLoad.workflowType === 'PRE_PULL_LIVE' ? 'Use Assign Delivery to choose the next driver and delivery pay.' : 'Use Ready for Pickup after adding the return location.'}</p>
                           ) : (
@@ -14255,12 +14298,6 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                           </select>
                         </div>
                       </div>
-
-                      {['dispatcher','manager','admin','owner','carrier'].includes(getNormalizedRole(currentUser?.role)) &&
-                        <RoutingMoves key={selectedLoad.id} load={selectedLoad} drivers={driversList} locations={locations}
-                          formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={fetchLoads} demo={isDemoMode} />}
-                      {!selectedLoad.routeRevision && <EmptyYardReturn key={selectedLoad.id} load={selectedLoad} drivers={driversList} locations={locations}
-                        formatAddress={formatLocationAddress} apiBase={API_BASE} token={authToken} onRefresh={fetchLoads} />}
 
                       {!selectedLoad.routeRevision && !hasOpenEmptyYard(selectedLoad) && ['DROP_AND_PICK', 'PRE_PULL_LIVE'].includes(String(selectedLoad.workflowType || '').trim().toUpperCase()) &&
                         getLoadQuickStatusKey(selectedLoad) === 'dropped' && (
