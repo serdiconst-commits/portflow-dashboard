@@ -1,5 +1,5 @@
 import RoutingMoves from './components/RoutingMoves.jsx';
-import {routeTypes,isRouteDrop,requiresMovePod} from '../shared/routeMoves.js';
+import {routeTypes,isRouteDrop,requiresMovePod,isChassisMove,chassisAction} from '../shared/routeMoves.js';
 import MaintenanceNotice from './components/MaintenanceNotice.jsx';
 import DriverLoadNavigator from './components/DriverLoadNavigator.jsx';
 import { PerDiemPanel, PerDiemBadge, PerDiemFilters } from './components/PerDiem.jsx';
@@ -911,7 +911,7 @@ const requiredDriverDocumentTypes = ['POD'];
 
 const getMissingDriverDocuments = (load) => {
   const move = load?.currentMove;
-  if (load?.routeRevision && move && !requiresMovePod(move.moveType, load.hasNextMove)) return [];
+  if (load?.routeRevision && move && !requiresMovePod(move.moveType, load.hasNextCargoMove ?? load.hasNextMove)) return [];
   const uploaded = new Set((load?.documents || [])
     .filter(doc => !load?.routeRevision || !move || doc.moveId === move.id)
     .map(getDocumentCategory));
@@ -9813,6 +9813,11 @@ const handleDriverContainerUpdate = async (loadId) => {
     return;
   }
 
+  if (loadToUpdate?.chassisNumber && chassisNumber) {
+    alert('This load already has a chassis number. Dispatch must edit it if a correction is needed.');
+    return;
+  }
+
   if (!containerNumber && !chassisNumber) {
     alert('Please enter the container number or chassis number first.');
     return;
@@ -11134,20 +11139,21 @@ const renderDriverLoadCard = (sourceLoad) => {
   const completion = driverMobileTab === 'completed'
     ? getDriverCompletion(load, currentUser?.driverId, company?.companyTimezone || APP_TIME_ZONE) : null;
   const currentMove = load.currentMove || null;
+  const chassisStop = isChassisMove(currentMove?.moveType);
   const moveOrigin = currentMove?.origin || (load.historyKey ? '' : load.pickup);
   const moveDestination = currentMove?.destination || (load.historyKey ? '' : load.delivery);
   const requiresDropAction = isRouteDrop(currentMove?.moveType);
   const isPickupReturnMove = ['PICKUP_RETURN', 'YARD_RETURN'].includes(currentMove?.moveType) ||
     ((load.routeRevision || Boolean(completion)) && currentMove?.moveType === 'RETURN');
   const pickupLabel = 'Pick Up Location';
-  const destinationLabel = isPickupReturnMove
+  const destinationLabel = chassisStop ? chassisAction(currentMove.moveType) + ' at' : isPickupReturnMove
     ? 'Return Location'
     : requiresDropAction
       ? 'Delivery / Drop Location'
       : 'Delivery Location';
   const selectedFile = uploadFileByLoad[load.id] || uploadFileRef.current[load.id];
   const uploadStatus = driverUploadStatusByLoad[load.id];
-  const optionalPod = load.routeRevision && !requiresMovePod(currentMove?.moveType,load.hasNextMove);
+  const optionalPod = load.routeRevision && !requiresMovePod(currentMove?.moveType,load.hasNextCargoMove ?? load.hasNextMove);
   const paperworkComplete = hasRequiredDriverDocuments(load);
   return (
     <article key={load.historyKey || load.id} className="driver-load-card">
@@ -11165,12 +11171,12 @@ const renderDriverLoadCard = (sourceLoad) => {
       </div>
 
       <div className="driver-info-grid">
-        {currentMove && (load.routeRevision || currentMove.instructions || currentMove.appointment) && <div className="driver-info-item wide">
+        {currentMove && (chassisStop || load.routeRevision || currentMove.instructions || currentMove.appointment) && <div className="driver-info-item wide">
           <span>Movement {currentMove.sequence}</span><strong>{routeTypes[currentMove.moveType] || currentMove.moveType}</strong>
           {currentMove.instructions && <p>{currentMove.instructions}</p>}
         </div>}
         <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
-        <div className="driver-info-item wide">
+        {!chassisStop && <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
           {moveOrigin ? (
             <a href={getGoogleMapsLink(moveOrigin)} target="_blank" rel="noopener noreferrer">
@@ -11179,18 +11185,18 @@ const renderDriverLoadCard = (sourceLoad) => {
           ) : (
             <strong>-</strong>
           )}
-        </div>
+        </div>}
         <div className="driver-info-item wide">
           <span>{destinationLabel}</span>
           {moveDestination ? (
             <a href={getGoogleMapsLink(moveDestination)} target="_blank" rel="noopener noreferrer">
-              {getDeliveryDisplay(moveDestination)}
+              {chassisStop ? moveDestination : getDeliveryDisplay(moveDestination)}
             </a>
           ) : (
             <strong>-</strong>
           )}
         </div>
-        {!load.historyKey && load.returnLocation && !requiresDropAction && !isPickupReturnMove && (
+        {!chassisStop && !load.historyKey && load.returnLocation && !requiresDropAction && !isPickupReturnMove && (
           <div className="driver-info-item wide">
             <span>Return Location</span>
             <a href={getGoogleMapsLink(load.returnLocation)} target="_blank" rel="noopener noreferrer">
@@ -11265,11 +11271,13 @@ const renderDriverLoadCard = (sourceLoad) => {
         <input
           id={`chassis-${load.id}`}
           type="text"
-          placeholder={load.chassisNumber ? 'Update chassis number' : 'Enter chassis number'}
-          defaultValue=""
+          key={load.chassisNumber || "new-chassis"}
+          placeholder="Enter chassis number"
+          defaultValue={load.chassisNumber || ''}
+          disabled={Boolean(load.chassisNumber)}
           onChange={(e) => setDriverEquipmentDraft(load.id, 'chassisNumber', e.target.value)}
         />
-        <button type="button" onClick={() => handleDriverContainerUpdate(load.id)}>
+        <button type="button" disabled={Boolean(load.containerNumber && load.chassisNumber)} onClick={() => handleDriverContainerUpdate(load.id)}>
           Save Equipment
         </button>
       </div>
@@ -11286,7 +11294,7 @@ const renderDriverLoadCard = (sourceLoad) => {
           onClick={() => handleDriverStatusUpdate(load.id, 'Delivered')}
           disabled={!paperworkComplete || requiresDropAction}
         >
-          {load.routeRevision ? 'Complete move' : 'Complete'}
+          {chassisStop ? (currentMove.moveType === 'CHASSIS_PICKUP' ? 'Chassis picked up' : 'Chassis returned') : load.routeRevision ? 'Complete move' : 'Complete'}
         </button>
       </div>
 
@@ -11891,11 +11899,13 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
     <input
       id={`chassis-${load.id}`}
       type="text"
-      placeholder={load.chassisNumber ? 'Update chassis number' : 'Enter chassis number'}
-      defaultValue=""
+      key={load.chassisNumber || "new-chassis"}
+      placeholder="Enter chassis number"
+      defaultValue={load.chassisNumber || ''}
+      disabled={Boolean(load.chassisNumber)}
       onChange={(e) => setDriverEquipmentDraft(load.id, 'chassisNumber', e.target.value)}
     />
-    <button type="button" onClick={() => handleDriverContainerUpdate(load.id)}>
+    <button type="button" disabled={Boolean(load.containerNumber && load.chassisNumber)} onClick={() => handleDriverContainerUpdate(load.id)}>
       Save Equipment
     </button>
   </div>

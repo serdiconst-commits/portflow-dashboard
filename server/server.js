@@ -6476,6 +6476,12 @@ app.put('/api/loads/:id/container-number', authenticate, (req, res) => {
       });
     }
 
+    if (existingLoad.chassisNumber && chassisNumber) {
+      return res.status(409).json({
+        error: 'This load already has a chassis number. Dispatch must edit it if a correction is needed.',
+      });
+    }
+
     findDuplicateContainerLoad(companyId, containerNumber, loadId, (duplicateErr, duplicateLoad) => {
       if (duplicateErr) {
         console.error('Error checking duplicate container:', duplicateErr.message);
@@ -6492,12 +6498,18 @@ app.put('/api/loads/:id/container-number', authenticate, (req, res) => {
       `UPDATE loads
        SET containerNumber = COALESCE(NULLIF(?, ''), containerNumber),
            chassisNumber = COALESCE(NULLIF(?, ''), chassisNumber)
-       WHERE id = ? AND companyId = ?`,
-      [containerNumber, chassisNumber, loadId, companyId],
+       WHERE id = ? AND companyId = ? ${isDriver ? 'AND driver = ?' : ''}
+         AND (? = '' OR COALESCE(containerNumber, '') = '')
+         AND (? = '' OR COALESCE(chassisNumber, '') = '')`,
+      [containerNumber, chassisNumber, ...lookupParams, containerNumber, chassisNumber],
       function (err) {
         if (err) {
           console.error('Error updating container number:', err.message);
           return res.status(500).json({ error: 'Failed to update container number' });
+        }
+
+        if (!this.changes) {
+          return res.status(409).json({ error: 'Assignment or equipment changed. Refresh the load before continuing.' });
         }
 
         const nextContainerNumber = containerNumber || existingLoad.containerNumber || '';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { routeTypes, finishedMove, startedMove, routeSnapshot } from '../../shared/routeMoves.js';
+import { isChassisMove, routeTypes, finishedMove, startedMove, routeSnapshot } from '../../shared/routeMoves.js';
 import './RoutingMoves.css';
 
 export default function RoutingMoves({load,drivers,locations,formatAddress,apiBase,token,onRefresh,demo}) {
@@ -26,6 +26,12 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
   function change(i,key,value){
     setDraft(rows=>rows.map((row,j)=>j===i?{...row,[key]:value}:row));
   }
+  function addChassis(moveType){
+    const rows=[...draft];
+    const index=moveType==='CHASSIS_RETURN' ? rows.length : rows[0] && locked(rows[0]) ? 1 : 0;
+    rows.splice(index,0,{...blank(''),moveType});
+    setDraft(rows);
+  }
   function shift(i,j){
     const list=[...draft];
     [list[i],list[j]]=[list[j],list[i]];
@@ -50,7 +56,7 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
     </div>
     {moves.map(m=><div className="route-summary" key={m.id}>
       <b>{m.sequence} · {routeTypes[m.moveType] || m.moveType}</b> · {m.status} · {m.completedBy || m.driverId || 'Unassigned'}
-      <div>{m.origin} → {m.destination}</div>
+      <div>{!isChassisMove(m.moveType) && m.origin + ' → '}{m.destination}</div>
       {m.appointment && <time>{m.appointment.replace('T',' ')}</time>} {m.instructions}
       {m.completedAt && <div>{new Date(m.completedAt).toLocaleString()}</div>}
       {String(m.driverRate ?? '').trim() && <strong>${m.driverRate}</strong>}
@@ -60,10 +66,15 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
       <div className="route-line"><h2>Routing & Moves · {load.containerNumber || load.id}</h2>
         <button type="button" disabled={busy} onClick={()=>dialog.current.close()}>Close</button></div>
       <p>Schedule in company local time. Only the first open move is active. Release each new assignment from Dispatch. A drop keeps the load open for pickup.</p>
-      {history.map(m=><p key={m.id}>{m.status} · {routeTypes[m.moveType]} · {m.origin} → {m.destination} · {m.completedBy || m.driverId} · ${m.driverRate}</p>)}
+      {history.map(m=><p key={m.id}>{m.status} · {routeTypes[m.moveType]} · {!isChassisMove(m.moveType) && m.origin + ' → '}{m.destination} · {m.completedBy || m.driverId} · ${m.driverRate}</p>)}
+      <div className="route-chassis-actions">
+        <button type="button" disabled={busy} onClick={()=>addChassis('CHASSIS_PICKUP')}>+ Chassis Pickup</button>
+        <button type="button" disabled={busy} onClick={()=>addChassis('CHASSIS_RETURN')}>+ Chassis Termination</button>
+      </div>
       <datalist id="route-addresses">{locations.map(l=><option key={l.id} value={formatAddress(l)}>{l.name}</option>)}</datalist>
       {draft.map((m,i)=>{
         const fixed=locked(m);
+        const chassis=isChassisMove(m.moveType);
         const field=(key,label,type='text',disabled=false)=><label>{label}<input type={type} list={['origin','destination'].includes(key)?'route-addresses':undefined}
           disabled={busy || disabled} value={m[key] ?? ''} onChange={e=>change(i,key,e.target.value)}/></label>;
         return <fieldset key={m.id || 'new'+i} disabled={busy}>
@@ -77,14 +88,15 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
             {!m.id && !fixed && <button type="button" onClick={()=>setDraft(draft.filter((_,j)=>i!==j))}>Remove</button>}
           </div>
           <div className="route-fields">
-            {field('origin','From','text',fixed)}{field('destination','To')}
+            {!chassis && field('origin','From','text',fixed)}
+            {field('destination',chassis ? routeTypes[m.moveType]+' location' : 'To')}
             <label>Driver<select disabled={fixed} value={m.driverId || ''} onChange={e=>change(i,'driverId',e.target.value)}>
               <option value="">Unassigned</option>{drivers.filter(d=>d.isActive!==0 || d.id===m.driverId).map(d=><option value={d.id} key={d.id}>{d.id} · {d.name}</option>)}
             </select></label>
             {field('driverRate','Pay ($) · 0 if included','text',fixed)}
             {field('appointment','Appointment','datetime-local')}{field('instructions','Driver instructions')}
           </div>
-          {i>0 && m.origin!==draft[i-1].destination && <small>Check handoff location. Previous stop ends at {draft[i-1].destination}.</small>}
+          {i>0 && !chassis && !isChassisMove(draft[i-1].moveType) && m.origin!==draft[i-1].destination && <small>Check handoff location. Previous stop ends at {draft[i-1].destination}.</small>}
         </fieldset>;
       })}
       <div className="route-line"><button type="button" disabled={busy} onClick={()=>setDraft([...draft,blank(draft.at(-1)?.destination)])}>+ Add Movement</button>

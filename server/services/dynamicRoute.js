@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import sqlite3 from 'sqlite3';
 import { dbAll, dbRun, dbGet } from './dbUtils.js';
-import { finishedMove, startedMove, routeSnapshot, routeTypes, isRouteDrop, requiresMovePod } from '../../shared/routeMoves.js';
+import { finishedMove, startedMove, routeSnapshot, routeTypes, isRouteDrop, requiresMovePod, isChassisMove, hasNextCargoMove } from '../../shared/routeMoves.js';
 
 const text = v => String(v ?? '').trim();
 const fail = (message, status=409) => { throw Object.assign(new Error(message), {status}); };
@@ -64,7 +64,8 @@ export async function saveRoute(db, load, body) {
     if (old) existing.delete(old.id);
     const {moveType,origin,destination,driverId,driverRate,appointment,instructions} =
       Object.fromEntries(['moveType','origin','destination','driverId','driverRate','appointment','instructions'].map(k=>[k,text(row[k])]));
-    if (!Object.hasOwn(routeTypes,moveType) || !origin || !destination || (moveType==='OTHER' && !instructions))
+    if (isChassisMove(moveType) && !destination) fail('Enter the chassis pickup or termination location.',400);
+    if (!Object.hasOwn(routeTypes,moveType) || (!origin && !isChassisMove(moveType)) || !destination || (moveType==='OTHER' && !instructions))
       fail('Select a movement and enter both locations. Other requires instructions.',400);
     if (appointment && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(appointment)) fail('Invalid appointment.',400);
     if ((driverId || driverRate) && !/^\d{1,8}(\.\d{1,2})?$/.test(driverRate)) fail('Enter pay or 0 for included work.',400);
@@ -101,7 +102,7 @@ export async function advanceRoute(db,load,body,user,hasPod) {
   const drop=isRouteDrop(move.moveType);
   const complete=body.status===(drop?'Dropped':'Delivered');
   if (!complete && body.status!=='In Transit') fail('Invalid movement action.',400);
-  if (complete && requiresMovePod(move.moveType,next) &&
+  if (complete && requiresMovePod(move.moveType,hasNextCargoMove(load.moves,move)) &&
       !hasPod(await dbAll(db,"SELECT category,type FROM documents WHERE loadId=? AND moveId=?",[load.id,move.id])))
     fail('Upload the POD before completing this movement.',400);
   const now=new Date().toISOString();
