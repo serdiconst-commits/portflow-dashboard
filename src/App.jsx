@@ -9813,6 +9813,11 @@ const handleDriverContainerUpdate = async (loadId) => {
     return;
   }
 
+  if (loadToUpdate?.chassisNumber && chassisNumber) {
+    alert('This load already has a chassis number. Dispatch must edit it if a correction is needed.');
+    return;
+  }
+
   if (!containerNumber && !chassisNumber) {
     alert('Please enter the container number or chassis number first.');
     return;
@@ -11266,11 +11271,13 @@ const renderDriverLoadCard = (sourceLoad) => {
         <input
           id={`chassis-${load.id}`}
           type="text"
-          placeholder={load.chassisNumber ? 'Update chassis number' : 'Enter chassis number'}
-          defaultValue=""
+          key={load.chassisNumber || "new-chassis"}
+          placeholder="Enter chassis number"
+          defaultValue={load.chassisNumber || ''}
+          disabled={Boolean(load.chassisNumber)}
           onChange={(e) => setDriverEquipmentDraft(load.id, 'chassisNumber', e.target.value)}
         />
-        <button type="button" onClick={() => handleDriverContainerUpdate(load.id)}>
+        <button type="button" disabled={Boolean(load.containerNumber && load.chassisNumber)} onClick={() => handleDriverContainerUpdate(load.id)}>
           Save Equipment
         </button>
       </div>
@@ -11892,11 +11899,13 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
     <input
       id={`chassis-${load.id}`}
       type="text"
-      placeholder={load.chassisNumber ? 'Update chassis number' : 'Enter chassis number'}
-      defaultValue=""
+      key={load.chassisNumber || "new-chassis"}
+      placeholder="Enter chassis number"
+      defaultValue={load.chassisNumber || ''}
+      disabled={Boolean(load.chassisNumber)}
       onChange={(e) => setDriverEquipmentDraft(load.id, 'chassisNumber', e.target.value)}
     />
-    <button type="button" onClick={() => handleDriverContainerUpdate(load.id)}>
+    <button type="button" disabled={Boolean(load.containerNumber && load.chassisNumber)} onClick={() => handleDriverContainerUpdate(load.id)}>
       Save Equipment
     </button>
   </div>
