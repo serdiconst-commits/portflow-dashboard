@@ -33,9 +33,9 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
       if (disposed) await listener.remove(); else listeners.push(listener);
     };
     let checking = false;
-    let ready = !native;
+    let pushReady = false;
     const check = async () => {
-      if (checking || disposed || !ready) return;
+      if (checking || disposed || !native) return;
       checking = true;
       try {
         const response = await fetch(`${apiBase}/api/driver-app/release?platform=${platform}`, { cache: 'no-store' });
@@ -47,7 +47,7 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
           const info = await App.getInfo();
           if (!disposed) setRelease(newerVersion(info.version, data.version) ? { ...data, url: safeStoreUrl(data.storeUrl, platform) } : null);
         }
-        if (native && data.pushAvailable && !disposed) {
+        if (pushReady && data.pushAvailable && !disposed) {
           const permission = await initialDriverPushPermission(PushNotifications, localStorage);
           if (disposed) return;
           if (permission.receive === 'granted') await PushNotifications.register();
@@ -73,10 +73,10 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
       await add('pushNotificationReceived', notification => { if (!disposed) { callbacks.current.onNotification(notification.title || 'Dispatch update', notification.body || 'Open your loads to see the changes.'); callbacks.current.onRefresh(); } });
       await add('pushNotificationActionPerformed', () => { if (!disposed) callbacks.current.onRefresh(); });
       if (platform === 'android') await PushNotifications.createChannel({ id: 'driver-dispatch-v1', name: 'Dispatch changes', importance: 5, visibility: 1, vibration: true, sound: 'driver_alert.wav' });
-      ready = true;
+      pushReady = true;
     };
     const resume = () => { if (!document.hidden) { check(); callbacks.current.onRefresh(); } };
-    setup().then(check).catch(() => { if (!disposed) setStatus('Push notifications are unavailable in this build.'); });
+    setup().catch(() => { if (!disposed) setStatus('Push notifications are unavailable in this build.'); }).finally(check);
     const timer = setInterval(check, 15 * 60 * 1000);
     document.addEventListener('visibilitychange', resume);
     const nativeResume = native ? App.addListener('appStateChange', ({ isActive }) => { if (isActive) { check(); callbacks.current.onRefresh(); } }) : null;

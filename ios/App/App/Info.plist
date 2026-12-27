@@ -27,7 +27,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>PortFlow Driver uses the camera to scan and capture documents.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>PortFlow Driver uses your location only when you start Live Tracking, so authorized dispatchers can see your current load progress.</string>
+	<string>Share your location to open active loads. While PortFlow Driver is open, your dispatch team receives your position to follow deliveries. You can stop sharing at any time.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

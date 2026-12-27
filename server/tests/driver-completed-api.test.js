@@ -1,3 +1,4 @@
+import { driverLocationAccess } from '../services/driverLocation.js';
 import { driverLoadPayload } from '../../shared/driverLoadPayload.js';
 import { driverCompletedDisplay } from '../../shared/driverCompletedDisplay.js';
 import test from 'node:test';
@@ -20,7 +21,7 @@ test('installed Driver receives Completed without POD as terminal while stored s
   await dbRun(db, "UPDATE loads SET appointmentNumber = '001-APT' WHERE id = 'ACTIVE'");
   let handler;
   vm.runInNewContext(route, {
-    driverCompletedDisplay,driverLoadPayload,
+    driverLocationAccess,driverCompletedDisplay,driverLoadPayload,
     app: { get: (_path,...handlers) => { handler=handlers.at(-1); } }, db, authenticate() {}, console,
     attachDocumentsToLoads: (rows,cb) => cb(null,rows.map(row => ({...row,documents:[]}))),
     attachMovesToLoads: (rows,cb) => cb(null,rows.map(row => ({...row,
@@ -42,6 +43,24 @@ test('installed Driver receives Completed without POD as terminal while stored s
   assert.equal(completed.currentMove.destination,'Carmine');
   assert.equal(completed.currentMove.driverRate,'275');
   assert.equal(loads.find(load=>load.id==='ACTIVE').currentMove.moveType,'RETURN');
+  await dbRun(db,'CREATE TABLE driver_locations (companyId TEXT,driverId TEXT,userId TEXT,updatedAt TEXT)');
+  const gated=(query={requireLocation:'1'})=>new Promise(resolve=>handler({
+    user:{role:'driver',driverId:'DRV-A',id:'U'},company:{companyId:'COMP-A'},query,app:{locals:{requireDriverLocation:true}}
+  },{set(){},json:resolve}));
+  const locked=await gated();
+  assert.equal((await gated({})).find(l=>l.id==='ACTIVE').locationLocked,true);
+  const active=locked.find(l=>l.id==='ACTIVE');
+  assert.equal(active.locationLocked,true);
+  assert.equal(active.appointmentNumber,undefined);
+  assert.equal(active.currentMove,undefined);
+  assert.equal(active.documents,undefined);
+  assert.equal(locked.find(l=>l.id==='OWN').status,'Delivered');
+  await dbRun(db,"INSERT INTO driver_locations VALUES('COMP-B','DRV-A','U',?)",[new Date().toISOString()]);
+  assert.equal((await gated()).find(l=>l.id==='ACTIVE').locationLocked,true);
+  await dbRun(db,"UPDATE driver_locations SET companyId='COMP-A'");
+  assert.equal((await gated()).find(l=>l.id==='ACTIVE').appointmentNumber,'001-APT');
+  await dbRun(db,"UPDATE driver_locations SET updatedAt='2001-01-01'");
+  assert.equal((await gated()).find(l=>l.id==='ACTIVE').locationLocked,true);
   const dispatchLoads = await new Promise(resolve => handler({ user: {role:'dispatcher'},company:{companyId:'COMP-A'},query:{} }, { json: resolve }));
   const dispatchCompleted = dispatchLoads.find(load=>load.id==='OWN');
   assert.equal(dispatchCompleted.status,'Completed');
