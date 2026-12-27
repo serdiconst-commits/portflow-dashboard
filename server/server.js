@@ -234,7 +234,7 @@ const PORTFLOW_OWNER_EMAIL = String(process.env.PORTFLOW_OWNER_EMAIL || 'oliver@
 const PORTFLOW_OWNER_RESET_CODE = String(process.env.PORTFLOW_OWNER_RESET_CODE || '').trim();
 
 const app = express();
-app.locals.requireDriverLocation = process.env.DRIVER_REQUIRE_LOCATION !== 'false';
+app.locals.requireDriverLocation = process.env.DRIVER_REQUIRE_LOCATION === 'true';
 
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET is required when NODE_ENV=production');
