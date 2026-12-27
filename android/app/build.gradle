@@ -29,8 +29,8 @@ android {
         applicationId "com.portflow.driverapp"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 24
-        versionName "1.0.23"
+        versionCode 41
+        versionName "1.0.40"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -68,6 +68,7 @@ repositories {
 }
 
 dependencies {
+    implementation "com.google.android.play:app-update:2.1.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -88,4 +89,18 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// A release without Firebase resources crashes when native push registers after login.
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        def configFile = file('google-services.json')
+        if (!configFile.exists()) {
+            throw new GradleException('Android release requires the existing Firebase google-services.json configuration.')
+        }
+        def config = new groovy.json.JsonSlurper().parse(configFile)
+        if (!config.client.any { it.client_info?.android_client_info?.package_name == android.defaultConfig.applicationId }) {
+            throw new GradleException('Firebase configuration does not match the Android application ID.')
+        }
+    }
 }

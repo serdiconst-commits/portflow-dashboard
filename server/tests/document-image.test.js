@@ -21,3 +21,16 @@ test('large portrait and landscape pages retain detail within a bounded resoluti
   assert.equal(meta.width/meta.height,width/height);
  }
 });
+
+test('driver conversion keeps compact scans in color without changing page proportions',async()=>{
+  const sample=await sharp({create:{width:1240,height:1600,channels:3,background:'#f7f7f7'}})
+    .composite([{input:Buffer.from('<svg width="1240" height="1600"><path d="M5 1400 Q50 1320 250 1400 T750 1450" stroke="blue" fill="none" stroke-width="8"/></svg>')}])
+    .jpeg().toBuffer();
+  const output=await prepareDocumentImage(sample,{compact:true});
+  const meta=await sharp(output).metadata();
+  assert.equal(meta.width,1240);
+  assert.equal(meta.height,1600);
+  assert.ok(output.length<350*1024);
+  const {channels}=await sharp(output).stats();
+  assert.ok(channels[2].min>channels[0].min+80);
+});

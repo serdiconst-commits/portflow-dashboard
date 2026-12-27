@@ -811,7 +811,7 @@ db.run(`
     FOREIGN KEY (loadId) REFERENCES loads(id) ON DELETE CASCADE
   )
 `);
-for (const [table, column] of [['loads','routeRevision'], ['load_moves','appointment'], ['load_moves','instructions']]) {
+for (const [table, column] of [['loads','routeRevision'], ['load_moves','appointment'], ['load_moves','instructions'], ['load_moves','chassisPickup'], ['load_moves','chassisReturn']]) {
   db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT DEFAULT ''`, error => {
     if (error && !/duplicate column name/i.test(error.message)) console.error('Route migration failed', error.message);
   });

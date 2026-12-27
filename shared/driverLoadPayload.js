@@ -1,7 +1,7 @@
 import { hasNextCargoMove } from './routeMoves.js';
 const normalize=value=>String(value || '').trim().toLowerCase();
 const fields=['routeRevision','id','loadDate','referenceNumber','poNumber','pickupNumber','returnNumber','reservationNumber','appointmentNumber','driver','truck','pickup','delivery','deliveryType','workflowType','appointmentTime','eta','returnLocation','nextMoveType','dropType','dropLocation','droppedBy','dropDateTime','containerNumber','streetTurn','bookingNumber','loadType','beginReceiving','exportCutoff','shipLine','chassisNumber','sealNumber','containerSize','driverRate','status','availabilityStatus','paperwork','hookReadyAt','dropMoveStatus','pickupMoveStatus','movementMode','miles','isDriverReleased','completedAt','createdAt'];
-const moveFields=['appointment','instructions','id','loadId','sequence','moveType','status','origin','destination','driverId','driverRate','assignedAt','startedAt','completedAt','completedBy','readyAt'];
+const moveFields=['chassisPickup','chassisReturn','appointment','instructions','id','loadId','sequence','moveType','status','origin','destination','driverId','driverRate','assignedAt','startedAt','completedAt','completedBy','readyAt'];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(key=>value[key]!==undefined).map(key=>[key,value[key]]));
 export const isDriverDocument=doc=>['POD','BOL','IN EIR','OUT EIR','OTHER'].includes(String(doc.category || doc.type || '').trim().toUpperCase());
 // A driver response is an explicit operational projection, never a financial load row.

@@ -1,3 +1,6 @@
+import { optimizeDriverPhoto, prepareScannerPages, scanSize } from './utils/driverScan.js';
+import { useDriverLocation } from './utils/useDriverLocation.js';
+import { liveFix } from '../shared/driverLocation.js';
 import RoutingMoves from './components/RoutingMoves.jsx';
 import {routeTypes,isRouteDrop,requiresMovePod,isChassisMove,chassisAction} from '../shared/routeMoves.js';
 import MaintenanceNotice from './components/MaintenanceNotice.jsx';
@@ -1246,11 +1249,6 @@ const [driverProfileStatus, setDriverProfileStatus] = useState('');
 const [driverProfileDocumentType, setDriverProfileDocumentType] = useState('DRIVER LICENSE');
 const [driverProfileDocumentFile, setDriverProfileDocumentFile] = useState(null);
 const [driverProfileUploading, setDriverProfileUploading] = useState(false);
-const [driverTrackingEnabled, setDriverTrackingEnabled] = useState(false);
-const [driverTrackingStatus, setDriverTrackingStatus] = useState('Location sharing is off.');
-const [driverTrackingHelp, setDriverTrackingHelp] = useState('');
-const [driverLastLocation, setDriverLastLocation] = useState(null);
-const driverWatchRef = useRef(null);
 const [liveDriverLocations, setLiveDriverLocations] = useState([]);
 const driverMapRef = useRef(null);
 const driverMapInstanceRef = useRef(null);
@@ -1549,6 +1547,8 @@ const [portHoustonSettingsStatus, setPortHoustonSettingsStatus] = useState('');
 const [appNotifications, setAppNotifications] = useState([]);
 const [driverDropLoad, setDriverDropLoad] = useState(null);
 const driverStatusPendingRef = useRef(new Set());
+const sendingDriverDocs = useRef(new Set());
+const compressedDriverPages = useRef(new WeakSet());
 useEffect(() => {
   if (currentUser?.role !== 'driver') return;
   const unlock = () => { enableDriverSound().catch(() => {}); };
@@ -1955,9 +1955,11 @@ const handleUpdateDemoRequestStatus = async (requestId, status) => {
     setTenantStatusMessage(`Could not update demo request: ${error.message}`);
   }
 };
-const handleDriverDocumentUpload = async (loadId) => {
+const handleDriverDocumentUpload = async (loadId, scannedFiles) => {
+  if (sendingDriverDocs.current.has(loadId)) return false;
+  sendingDriverDocs.current.add(loadId);
   try {
-    const selectedUpload = uploadFileByLoad[loadId] || uploadFileRef.current[loadId];
+    const selectedUpload = scannedFiles || uploadFileRef.current[loadId] || uploadFileByLoad[loadId];
     const files = Array.isArray(selectedUpload)
       ? selectedUpload.filter(Boolean)
       : selectedUpload
@@ -1971,7 +1973,13 @@ const handleDriverDocumentUpload = async (loadId) => {
     }
 
     const formData = new FormData();
-    files.forEach((file) => formData.append('files', file));
+    const optimized = [];
+    for (const file of files) {
+      const page = scannedFiles || compressedDriverPages.current.has(file) ? file : await optimizeDriverPhoto(file);
+      optimized.push(page);
+      formData.append('files',page);
+    }
+    setDriverUploadStatusByLoad(prev=>({...prev,[loadId]:'Uploading '+scanSize(optimized)+'…'}));
     const uploadMove = loadsData.find(l=>l.id===loadId)?.currentMove;
     if (uploadMove?.id) formData.append('moveId',uploadMove.id);
     formData.append('category', category);
@@ -1991,7 +1999,7 @@ const handleDriverDocumentUpload = async (loadId) => {
       throw new Error(data.error || 'Failed to upload document');
     }
 
-    alert(`${category} uploaded successfully`);
+    alert(`${category} uploaded successfully · ${scanSize(optimized)}`);
 
     setUploadFileByLoad((prev) => ({
       ...prev,
@@ -2004,9 +2012,14 @@ const handleDriverDocumentUpload = async (loadId) => {
     }));
 
     await fetchLoads();
+    return true;
   } catch (error) {
     console.error('Upload error:', error);
+    setDriverUploadStatusByLoad(prev=>({...prev,[loadId]:'Upload failed. Retry when connected.'}));
     alert(`Failed to upload document: ${error.message}`);
+    return false;
+  } finally {
+    sendingDriverDocs.current.delete(loadId);
   }
 };
 
@@ -2045,8 +2058,8 @@ const handleDriverUploadFileChange = (loadId, fileOrFiles, source = 'camera') =>
     ...prev,
     [loadId]:
       files.length === 1
-        ? `Ready: ${files[0].name || 'camera photo'} (${files[0].type || 'photo'}, ${files[0].size || 0} bytes)`
-        : `Ready: ${files.length} scanned pages from ${source}`,
+        ? `Ready: ${files[0].name || 'camera photo'} (${files[0].type || 'photo'}, ${scanSize(files)})`
+        : `Ready: ${files.length} scanned pages from ${source} · ${scanSize(files)}`,
   }));
 };
 
@@ -2133,7 +2146,7 @@ const startFuelReceiptScan = async () => {
       letUserAdjustCrop: true,
       reviewCapturedDocument: true,
       maxNumDocuments: 1,
-      croppedImageQuality: 100,
+      croppedImageQuality: 92,
       brightness: 0,
       contrast: 1,
     });
@@ -2193,7 +2206,7 @@ const handleFuelSubmit = async (event) => {
     formData.append('fuelStation', fuelForm.fuelStation);
     formData.append('loadNumber', fuelForm.loadNumber);
     if (fuelReceiptFile) {
-      formData.append('receipt', fuelReceiptFile);
+      formData.append('receipt', await optimizeDriverPhoto(fuelReceiptFile));
     }
 
     const res = await fetch(`${API_BASE}/api/fuel`, {
@@ -2356,7 +2369,7 @@ const startNativeDocumentScan = async (loadId) => {
       letUserAdjustCrop: true,
       reviewCapturedDocument: true,
       maxNumDocuments: 8,
-      croppedImageQuality: 100,
+      croppedImageQuality: 92,
       brightness: 0,
       contrast: 1,
     });
@@ -2521,7 +2534,7 @@ const captureDriverCameraPhoto = () => {
   const documentBounds = detectDocumentBounds(imageData, guideBounds);
   const processedCanvas = enhanceDocumentCanvas(canvas, documentBounds);
 
-  const dataUrl = processedCanvas.toDataURL('image/jpeg', 0.98);
+  const dataUrl = processedCanvas.toDataURL('image/jpeg', 0.92);
   setDriverScannerPreview({
     loadId,
     dataUrls: [dataUrl],
@@ -2537,15 +2550,8 @@ const useDriverScannerPreview = async () => {
   try {
     setDriverScannerUploading(true);
     const preview = driverScannerPreview;
-    const files = await Promise.all(
-      preview.dataUrls.map(async (dataUrl, index) => {
-        const blob = await blobFromDataUrl(dataUrl);
-        return new File([blob], preview.fileNames?.[index] || `driver-scan-${preview.loadId}-${index + 1}.jpg`, {
-          type: 'image/jpeg',
-          lastModified: Date.now(),
-        });
-      })
-    );
+    const files = await prepareScannerPages(preview);
+    files.forEach(file => compressedDriverPages.current.add(file));
 
     handleDriverUploadFileChange(
       preview.loadId,
@@ -2566,23 +2572,16 @@ const confirmAndUploadDriverScannerPreview = async () => {
   try {
     setDriverScannerUploading(true);
     const preview = driverScannerPreview;
-    const files = await Promise.all(
-      preview.dataUrls.map(async (dataUrl, index) => {
-        const blob = await blobFromDataUrl(dataUrl);
-        return new File([blob], preview.fileNames?.[index] || `driver-scan-${preview.loadId}-${index + 1}.jpg`, {
-        type: 'image/jpeg',
-        lastModified: Date.now(),
-        });
-      })
-    );
+    const files = await prepareScannerPages(preview);
+    files.forEach(file => compressedDriverPages.current.add(file));
 
     handleDriverUploadFileChange(
       preview.loadId,
       files.length === 1 ? files[0] : files,
       preview.source === 'native' ? 'native scanner' : 'PortFlow scanner'
     );
-    await handleDriverDocumentUpload(preview.loadId);
-    closeDriverCamera();
+    if (await handleDriverDocumentUpload(preview.loadId,files)) closeDriverCamera();
+    else setDriverScannerUploading(false);
   } catch (error) {
     console.error('Scanner upload failed:', error);
     setDriverCameraError(`Could not upload the scanned document: ${error.message}`);
@@ -3906,6 +3905,7 @@ const detectLoadNotifications = (nextLoads = []) => {
     const changes = [];
     activeAssignedLoads.forEach(load => {
       const previous = previousById.get(load.id);
+      if (previous && (previous.locationLocked || load.locationLocked)) return;
       if (!previous || !assigned(previous) || previous.currentMove?.id !== load.currentMove?.id) {
         changes.push(`${getLoadAlertLabel(load)}: new assignment.`);
       } else if (driverLoadChanges(previous, load).length) {
@@ -3986,7 +3986,7 @@ const fetchLoads = async () => {
   if (!authToken) return;
 
   try {
-    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1`, {
+    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1&requireLocation=1`, {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,
@@ -4276,15 +4276,15 @@ useEffect(() => {
   if (!authToken || isDemoMode || (activeView === 'driver' && isEditing)) return;
 
   const interval = setInterval(() => {
-    if (activeView === 'driver') {
-      refreshLoadsData();
+    if (currentUser?.role === 'driver') {
+      if (!document.hidden && navigator.onLine !== false) refreshLoadsData();
     } else {
       fetchLoads();
     }
-  }, 5000);
+  }, currentUser?.role === 'driver' ? 30000 : 5000);
 
   return () => clearInterval(interval);
-}, [authToken, isDemoMode, activeView, isEditing]);
+}, [authToken, isDemoMode, activeView, isEditing, currentUser?.role]);
 
   /*const getDriverName = (driverId) =>
     driversList.find((d) => d.id === driverId)?.name || 'Unknown';*/
@@ -10142,13 +10142,14 @@ const handleSelectedLoadCustomerChange = (e) => {
   }));
 };
 
+const isAssignedWork = load => !load.driverHistoryOnly && isDriverLoadActive(load) &&
+  !['cancelled','canceled'].includes(String(load.status).trim().toLowerCase()) &&
+  driverMatchesCurrentUser(load.currentMove?.driverId || load.driver, currentUser);
+const hasDriverWork = currentUser?.role === 'driver' && !isDemoMode && loadsData.some(isAssignedWork);
+const tracking = useDriverLocation(hasDriverWork ? authToken : null, API_BASE);
 useEffect(() => {
-  return () => {
-    if (driverWatchRef.current && navigator.geolocation) {
-      navigator.geolocation.clearWatch(driverWatchRef.current);
-    }
-  };
-}, []);
+  if (tracking.live && loadsData.some(load => load.locationLocked)) fetchLoads();
+}, [tracking.live]);
 
 const activeLoadsByDriver = useMemo(() => {
   return (loadsData || []).reduce((groups, load) => {
@@ -10177,7 +10178,8 @@ useEffect(() => {
   if (authToken && activeView === 'live-tracking') {
     fetchDriverLocations();
     driverMapHasFitRef.current = false;
-    return;
+    const timer = setInterval(() => { if (!document.hidden) fetchDriverLocations(); }, 20000);
+    return () => clearInterval(timer);
   }
 
   Object.values(driverMapMarkersRef.current).forEach((marker) => marker.setMap(null));
@@ -10917,7 +10919,7 @@ const refreshLoadsData = async () => {
   if (!authToken) return;
 
   try {
-    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1`, {
+    const res = await fetch(`${API_BASE}/api/loads?driverHistory=1&requireLocation=1`, {
       headers: {
         Authorization: `Bearer ${authToken}`,
       },
@@ -10935,117 +10937,6 @@ const refreshLoadsData = async () => {
   } catch (error) {
     console.error('Error refreshing loads:', error);
   }
-};
-
-const sendDriverLocation = async (position) => {
-  if (!authToken || currentUser?.role !== 'driver') return;
-
-  const payload = {
-    latitude: position.coords.latitude,
-    longitude: position.coords.longitude,
-    accuracy: position.coords.accuracy,
-    heading: position.coords.heading,
-    speed: position.coords.speed,
-    source: isDriverApp ? 'android-driver-app' : 'driver-web',
-  };
-
-  setDriverLastLocation({
-    ...payload,
-    updatedAt: new Date().toISOString(),
-  });
-
-  try {
-    const res = await fetch(`${API_BASE}/api/driver-location`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const data = await res.json();
-
-    if (!res.ok) {
-      throw new Error(data.error || 'Failed to share location');
-    }
-
-    setDriverTrackingStatus(`Tracking on • ${formatRelativeTime(data.updatedAt)}`);
-  } catch (error) {
-    console.error('Failed to share driver location:', error);
-    setDriverTrackingStatus(`Tracking paused: ${error.message}`);
-  }
-};
-
-const stopDriverTracking = () => {
-  if (driverWatchRef.current && navigator.geolocation) {
-    navigator.geolocation.clearWatch(driverWatchRef.current);
-  }
-
-  driverWatchRef.current = null;
-  setDriverTrackingEnabled(false);
-  setDriverTrackingStatus('Location sharing is off.');
-  setDriverTrackingHelp('');
-};
-
-const startDriverTracking = () => {
-  if (!navigator.geolocation) {
-    setDriverTrackingStatus('This phone does not support location sharing.');
-    setDriverTrackingHelp('');
-    return;
-  }
-
-  if (typeof window !== 'undefined' && !window.isSecureContext) {
-    setDriverTrackingEnabled(false);
-    setDriverTrackingStatus('iPhone requires the secure HTTPS driver link to allow location.');
-    setDriverTrackingHelp('Open https://portflow-dashboard.onrender.com/driver on the phone, then tap Start again.');
-    return;
-  }
-
-  setDriverTrackingStatus('Requesting phone location permission...');
-  setDriverTrackingHelp('When the iPhone popup appears, tap Allow While Using App or Allow.');
-  setDriverTrackingEnabled(true);
-
-  const trackingOptions = {
-    enableHighAccuracy: true,
-    maximumAge: 15000,
-    timeout: 20000,
-  };
-
-  const handleTrackingError = (error) => {
-    if (driverWatchRef.current && navigator.geolocation) {
-      navigator.geolocation.clearWatch(driverWatchRef.current);
-    }
-
-    driverWatchRef.current = null;
-    setDriverTrackingEnabled(false);
-    setDriverTrackingStatus(
-      error.code === error.PERMISSION_DENIED
-        ? 'Location permission is blocked for this site.'
-        : `Location unavailable: ${error.message}`
-    );
-    setDriverTrackingHelp(
-      error.code === error.PERMISSION_DENIED
-        ? 'On iPhone: Settings > Privacy & Security > Location Services > Safari Websites > Allow or Ask Next Time. Then reopen PortFlow and tap Start.'
-        : 'Check that Location Services are on, then tap Start again.'
-    );
-  };
-
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      sendDriverLocation(position);
-      setDriverTrackingHelp('');
-      driverWatchRef.current = navigator.geolocation.watchPosition(
-        (nextPosition) => {
-          sendDriverLocation(nextPosition);
-        },
-        handleTrackingError,
-        trackingOptions
-      );
-    },
-    handleTrackingError,
-    trackingOptions
-  );
 };
 
 const getDriverLoadAssignmentOrder = (load = {}) => {
@@ -11085,11 +10976,8 @@ const sortDriverLoads = (loads = []) =>
     return getDriverLoadAssignmentOrder(a) - getDriverLoadAssignmentOrder(b);
   });
 
-const driverActiveLoads = sortDriverLoads((loadsData || []).filter((load) => {
-  const assignedDriver = load.currentMove?.driverId || load.driver;
-  return driverMatchesCurrentUser(assignedDriver, currentUser) && isDriverLoadActive(load);
-}));
-
+const driverActiveLoads = sortDriverLoads(loadsData.filter(isAssignedWork));
+const loadsLocked = hasDriverWork && (!tracking.live || driverActiveLoads.some(load => load.locationLocked));
 const driverCompletedLoads = filterDriverCompletedLoads(
   loadsData || [], currentUser?.driverId, driverCompletedFrom, driverCompletedTo,
   company?.companyTimezone || APP_TIME_ZONE
@@ -11176,6 +11064,12 @@ const renderDriverLoadCard = (sourceLoad) => {
           {currentMove.instructions && <p>{currentMove.instructions}</p>}
         </div>}
         <div className="driver-info-item"><span>Reference #</span><strong>{load.referenceNumber || load.poNumber || load.bookingNumber || '—'}</strong></div>
+        {!completion && currentMove?.chassisPickup?.trim() && (
+          <div className="driver-info-item wide">
+            <span>Chassis Pickup</span>
+            <a href={getGoogleMapsLink(currentMove.chassisPickup)} target="_blank" rel="noopener noreferrer">{currentMove.chassisPickup}</a>
+          </div>
+        )}
         {!chassisStop && <div className="driver-info-item wide">
           <span>{pickupLabel}</span>
           {moveOrigin ? (
@@ -11202,6 +11096,12 @@ const renderDriverLoadCard = (sourceLoad) => {
             <a href={getGoogleMapsLink(load.returnLocation)} target="_blank" rel="noopener noreferrer">
               {load.returnLocation}
             </a>
+          </div>
+        )}
+        {!completion && currentMove?.chassisReturn?.trim() && (
+          <div className="driver-info-item wide">
+            <span>Chassis Termination / Return</span>
+            <a href={getGoogleMapsLink(currentMove.chassisReturn)} target="_blank" rel="noopener noreferrer">{currentMove.chassisReturn}</a>
           </div>
         )}
         <div className="driver-info-item">
@@ -11294,7 +11194,7 @@ const renderDriverLoadCard = (sourceLoad) => {
           onClick={() => handleDriverStatusUpdate(load.id, 'Delivered')}
           disabled={!paperworkComplete || requiresDropAction}
         >
-          {chassisStop ? (currentMove.moveType === 'CHASSIS_PICKUP' ? 'Chassis picked up' : 'Chassis returned') : load.routeRevision ? 'Complete move' : 'Complete'}
+          {load.routeRevision ? 'Complete move' : 'Complete'}
         </button>
       </div>
 
@@ -11491,7 +11391,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
       <DriverAppUpdates apiBase={API_BASE} authToken={authToken} showSettings={driverMobileTab === 'profile'}
         onNotification={(title, message) => pushAppNotification('driver', title, message)}
         onRefresh={fetchLoads} />
-      {driverDropLoad && <DriverDropConfirmation load={driverDropLoad}
+      {!loadsLocked && driverDropLoad && <DriverDropConfirmation load={driverDropLoad}
         onCancel={() => setDriverDropLoad(null)}
         onConfirm={() => {
           const current = loadsData.find(load => load.id === driverDropLoad.id);
@@ -11501,7 +11401,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
           handleDriverStatusUpdate(current.id, 'Dropped', true);
         }} />}
 
-      {driverCameraLoadId && (
+      {!loadsLocked && driverCameraLoadId && (
         <section className="driver-camera-modal" aria-label="PortFlow document scanner">
           <div className="driver-camera-box">
             <div className="driver-camera-header">
@@ -11578,21 +11478,17 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
         </div>
       </section>
 
-      <section className="driver-tracking-card">
+      {hasDriverWork && <section className="driver-tracking-card">
         <div>
-          <span>Live tracking</span>
-          <strong>{driverTrackingEnabled ? 'Sharing location' : 'Off'}</strong>
-          <p>{driverLastLocation ? `Last sent ${formatRelativeTime(driverLastLocation.updatedAt)}` : driverTrackingStatus}</p>
-          {driverTrackingHelp && <p className="driver-tracking-help">{driverTrackingHelp}</p>}
+          <span>Live location</span>
+          <strong role="status">{tracking.live ? 'Sharing with Dispatch' : tracking.message || 'Required to open active loads'}</strong>
+          <p>While this app is open with active work, your company’s dispatch team receives your location about every 20 seconds. Stopping locks active loads.</p>
         </div>
-        <button
-          type="button"
-          className={driverTrackingEnabled ? 'tracking-stop-btn' : ''}
-          onClick={driverTrackingEnabled ? stopDriverTracking : startDriverTracking}
-        >
-          {driverTrackingEnabled ? 'Stop' : 'Start'}
+        <button type="button" className={tracking.enabled ? 'tracking-stop-btn' : ''}
+          onClick={tracking.enabled ? tracking.stop : tracking.start}>
+          {tracking.enabled ? 'Stop' : 'Share location'}
         </button>
-      </section>
+      </section>}
 
       <DriverBottomNav activeTab={driverMobileTab} onSelect={(tab) => {
         setDriverMobileTab(tab);
@@ -11670,7 +11566,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
                 onChange={(e) => setFuelForm((prev) => ({ ...prev, loadNumber: e.target.value }))}
               >
                 <option value="">No load selected</option>
-                {driverActiveLoads.map((load) => (
+                {!loadsLocked && driverActiveLoads.map((load) => (
                   <option key={load.id} value={load.id}>
                     {load.id} - {load.containerNumber || load.referenceNumber || 'Load'}
                   </option>
@@ -11747,6 +11643,11 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
             )}
           </div>
         </section>
+      ) : loadsLocked && driverMobileTab !== 'completed' ? (
+        <section className="driver-empty-state" role="status">
+          <strong>Active loads locked</strong>
+          <p>{tracking.live ? 'Retrieving your assignments…' : 'Share your live location above to view your route and paperwork.'}</p>
+        </section>
       ) : driverVisibleLoads.length === 0 ? (
         <section className="driver-empty-state">
           <strong>No loads here.</strong>
@@ -11758,7 +11659,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
           formatAppointment={load=>load.currentMove?.appointment?.replace('T',' ') || (load.routeRevision ? '—' : formatAppointmentTime(isHookMoveActive(load) ? load.hookReadyAt || load.appointmentTime : load.appointmentTime))}
           renderDetail={renderDriverLoadCard} />
       )}
-      {driverPodLoad && <DriverPodCapture
+      {!loadsLocked && driverPodLoad && <DriverPodCapture
         key={`${currentUser.id}:${driverPodLoad.id}`}
         load={driverPodLoad}
         actorKey={`${currentUser.companyId || company?.id || ''}:${currentUser.id}`}
@@ -16531,10 +16432,10 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
           <div className="panel-header compact-header">
             <div>
               <h3>Driver Live Tracking</h3>
-              <p className="panel-subtitle">Drivers appear here after they tap Start in the phone app. Use Refresh to update locations.</p>
+              <p className="panel-subtitle">Refreshes every 20 seconds. Locations over one minute old are marked stale.</p>
             </div>
             <div className="details-actions">
-              <span>{trackedDriverLocations.length} online</span>
+              <span>{trackedDriverLocations.filter(location => liveFix(location)).length} online</span>
               <button type="button" className="secondary-btn compact-btn" onClick={fetchDriverLocations}>
                 Refresh
               </button>
@@ -16546,7 +16447,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
               <div className="driver-map-canvas" ref={driverMapRef} aria-label="Driver live map" />
               <div className="driver-location-list">
                 {trackedDriverLocations.map((location) => {
-                  const isFresh = Date.now() - new Date(location.updatedAt).getTime() < 10 * 60 * 1000;
+                  const isFresh = liveFix(location);
                   const activeLoad = location.activeLoads[0];
 
                   return (
@@ -16581,7 +16482,7 @@ if ((isDriverApp || activeView === 'driver') && currentUser?.role === 'driver') 
             </div>
           ) : (
             <div className="empty-state">
-              <p>No driver locations yet. Ask a driver to open the driver app and tap Start under Live tracking.</p>
+              <p>No driver locations yet. Ask a driver to open the driver app and tap Share location.</p>
             </div>
           )}
         </section>

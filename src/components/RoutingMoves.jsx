@@ -26,12 +26,6 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
   function change(i,key,value){
     setDraft(rows=>rows.map((row,j)=>j===i?{...row,[key]:value}:row));
   }
-  function addChassis(moveType){
-    const rows=[...draft];
-    const index=moveType==='CHASSIS_RETURN' ? rows.length : rows[0] && locked(rows[0]) ? 1 : 0;
-    rows.splice(index,0,{...blank(''),moveType});
-    setDraft(rows);
-  }
   function shift(i,j){
     const list=[...draft];
     [list[i],list[j]]=[list[j],list[i]];
@@ -57,6 +51,8 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
     {moves.map(m=><div className="route-summary" key={m.id}>
       <b>{m.sequence} · {routeTypes[m.moveType] || m.moveType}</b> · {m.status} · {m.completedBy || m.driverId || 'Unassigned'}
       <div>{!isChassisMove(m.moveType) && m.origin + ' → '}{m.destination}</div>
+      {m.chassisPickup && <div>Chassis Pickup · {m.chassisPickup}</div>}
+      {m.chassisReturn && <div>Chassis Termination · {m.chassisReturn}</div>}
       {m.appointment && <time>{m.appointment.replace('T',' ')}</time>} {m.instructions}
       {m.completedAt && <div>{new Date(m.completedAt).toLocaleString()}</div>}
       {String(m.driverRate ?? '').trim() && <strong>${m.driverRate}</strong>}
@@ -67,21 +63,17 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
         <button type="button" disabled={busy} onClick={()=>dialog.current.close()}>Close</button></div>
       <p>Schedule in company local time. Only the first open move is active. Release each new assignment from Dispatch. A drop keeps the load open for pickup.</p>
       {history.map(m=><p key={m.id}>{m.status} · {routeTypes[m.moveType]} · {!isChassisMove(m.moveType) && m.origin + ' → '}{m.destination} · {m.completedBy || m.driverId} · ${m.driverRate}</p>)}
-      <div className="route-chassis-actions">
-        <button type="button" disabled={busy} onClick={()=>addChassis('CHASSIS_PICKUP')}>+ Chassis Pickup</button>
-        <button type="button" disabled={busy} onClick={()=>addChassis('CHASSIS_RETURN')}>+ Chassis Termination</button>
-      </div>
       <datalist id="route-addresses">{locations.map(l=><option key={l.id} value={formatAddress(l)}>{l.name}</option>)}</datalist>
       {draft.map((m,i)=>{
         const fixed=locked(m);
         const chassis=isChassisMove(m.moveType);
-        const field=(key,label,type='text',disabled=false)=><label>{label}<input type={type} list={['origin','destination'].includes(key)?'route-addresses':undefined}
+        const field=(key,label,type='text',disabled=false)=><label>{label}<input type={type} list={['origin','destination','chassisPickup','chassisReturn'].includes(key)?'route-addresses':undefined}
           disabled={busy || disabled} value={m[key] ?? ''} onChange={e=>change(i,key,e.target.value)}/></label>;
         return <fieldset key={m.id || 'new'+i} disabled={busy}>
           <legend>{i+1+history.length} · {fixed?'In progress':i===0?'Next move':'Planned'}</legend>
           <div className="route-line">
             <select aria-label="Movement type" value={m.moveType} onChange={e=>change(i,'moveType',e.target.value)}>
-              {Object.entries(routeTypes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+              {Object.entries(routeTypes).filter(([key])=>!isChassisMove(key) || (m.id && m.moveType===key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}
             </select>
             <button type="button" disabled={!i || fixed || locked(draft[i-1])} onClick={()=>shift(i,i-1)}>↑ Up</button>
             <button type="button" disabled={i===draft.length-1 || fixed} onClick={()=>shift(i,i+1)}>↓ Down</button>
@@ -96,6 +88,14 @@ export default function RoutingMoves({load,drivers,locations,formatAddress,apiBa
             {field('driverRate','Pay ($) · 0 if included','text',fixed)}
             {field('appointment','Appointment','datetime-local')}{field('instructions','Driver instructions')}
           </div>
+          {!chassis && <details className="route-chassis" key={m.id || 'draft-'+i}>
+            <summary>Chassis directions · {m.chassisPickup || m.chassisReturn ? 'Added' : 'Optional'}</summary>
+            <small>Only this driver sees the addresses you enter. No extra stop or confirmation.</small>
+            <div className="route-fields">
+              {field('chassisPickup','Chassis Pickup')}
+              {field('chassisReturn','Chassis Termination / Return')}
+            </div>
+          </details>}
           {i>0 && !chassis && !isChassisMove(draft[i-1].moveType) && m.origin!==draft[i-1].destination && <small>Check handoff location. Previous stop ends at {draft[i-1].destination}.</small>}
         </fieldset>;
       })}

@@ -1,3 +1,4 @@
+import { createAppleReleaseLookup } from '../services/driverStoreRelease.js';
 import express from 'express';
 import { dbRun } from '../services/dbUtils.js';
 import { ensureDriverNotifications } from '../services/driverNotifications.js';
@@ -5,10 +6,19 @@ import { pushConfigured } from '../services/driverPushProvider.js';
 import { safeStoreUrl } from '../../shared/driverAlerts.js';
 export default function createDriverAppRoutes(db, authenticate) {
   const router = express.Router();
-  router.get('/release', (req, res) => {
+  const appleRelease = createAppleReleaseLookup();
+  router.get('/release', async (req, res) => {
     const platform = req.query.platform;
-    const prefix = platform === 'ios' ? 'DRIVER_IOS' : platform === 'android' ? 'DRIVER_ANDROID' : '';
-    res.set('Cache-Control', 'no-store').json({ version: prefix ? process.env[`${prefix}_LATEST_VERSION`] || '' : '', storeUrl: prefix ? safeStoreUrl(process.env[`${prefix}_STORE_URL`], platform) : '', pushAvailable: pushConfigured(platform) });
+    let release = null;
+    if (platform === 'ios') release = await appleRelease();
+    if (platform === 'android') release = {
+      version: process.env.DRIVER_ANDROID_LATEST_VERSION || '',
+      storeUrl: safeStoreUrl(process.env.DRIVER_ANDROID_STORE_URL, platform) ||
+        'https://play.google.com/store/apps/details?id=com.portflow.driverapp'
+    };
+    res.set('Cache-Control', 'no-store').json({
+      version: release?.version || '', storeUrl: release?.storeUrl || '', pushAvailable: pushConfigured(platform)
+    });
   });
   router.use(authenticate, (req, res, next) => {
     if (req.user?.role !== 'driver' || !req.user.driverId) return res.status(403).json({ error: 'Driver account required.' });

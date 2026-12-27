@@ -1,3 +1,4 @@
+import { driverLocationAccess, validateDriverFix } from './services/driverLocation.js';
 import { mountDynamicRoutes } from './services/dynamicRoute.js';
 import { dbGet as routeGet, dbRun as routeRun } from './services/dbUtils.js';
 import { driverLoadPayload } from '../shared/driverLoadPayload.js';
@@ -233,6 +234,7 @@ const PORTFLOW_OWNER_EMAIL = String(process.env.PORTFLOW_OWNER_EMAIL || 'oliver@
 const PORTFLOW_OWNER_RESET_CODE = String(process.env.PORTFLOW_OWNER_RESET_CODE || '').trim();
 
 const app = express();
+app.locals.requireDriverLocation = process.env.DRIVER_REQUIRE_LOCATION === 'true';
 
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET is required when NODE_ENV=production');
@@ -4738,7 +4740,7 @@ app.put('/api/loads/:id/drop-hook', authenticate, requireRoles(dispatchLocationR
   });
 });
 
-app.get('/api/loads', authenticate, (req, res) => {
+app.get('/api/loads', authenticate, async (req, res) => {
   const companyId = req.company.companyId;
   const role = String(req.user?.role || '').trim().toLowerCase();
   const driverId = String(req.user?.driverId || '').trim();
@@ -4751,6 +4753,9 @@ app.get('/api/loads', authenticate, (req, res) => {
   if (role === 'driver') {
     if (!driverId) return res.json([]);
     const includeHistory = req.query?.driverHistory === '1';
+    const gated = req.query?.requireLocation === '1' || req.app?.locals?.requireDriverLocation;
+    const locked = gated && !await driverLocationAccess(db,req);
+    if (gated) res.set('Cache-Control','no-store');
     const completedMovement = includeHistory ? `OR EXISTS (
       SELECT 1 FROM load_moves AS move
       WHERE move.companyId = loads.companyId AND move.loadId = loads.id
@@ -4794,6 +4799,13 @@ app.get('/api/loads', authenticate, (req, res) => {
                   }, driverId),
                   driverHistoryOnly: true,
                 };
+              }
+              if (locked && !['completed','delivered','dropped','cancelled','canceled'].includes(String(load.status).trim().toLowerCase())) {
+                const history = driverLoadPayload({
+                  id:load.id, driver:driverId, status:load.status,
+                  moves:load.moves.filter(m => m.status === 'Completed')
+                },driverId);
+                return {...history,locationLocked:true};
               }
               const display = driverCompletedDisplay(load, driverId);
               return String(display.status || '').trim().toLowerCase() === 'completed'
@@ -5272,7 +5284,7 @@ app.get('/api/driver-locations', authenticate, requireRoles(dispatchLocationRole
   );
 });
 
-app.post('/api/driver-location', authenticate, (req, res) => {
+app.post('/api/driver-location', authenticate, validateDriverFix(db), (req, res) => {
   const role = normalizeRole(req.user?.role);
   const companyId = req.company.companyId;
   const driverId = String(req.user?.driverId || '').trim();
@@ -6208,7 +6220,7 @@ app.post('/api/loads/:id/documents', authenticate, upload.array('files'), async 
       if (isImage) {
         const pdfDoc = await PDFDocument.create();
 
-        const imageBuffer = await prepareDocumentImage(f.path);
+        const imageBuffer = await prepareDocumentImage(f.path, { compact: req.user.role === 'driver' });
         const jpgImage = await pdfDoc.embedJpg(imageBuffer);
 
         const jpgDims = jpgImage.scale(1);

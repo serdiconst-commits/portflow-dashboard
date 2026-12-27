@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { App } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { initialDriverPushPermission } from '../utils/driverPushPermission.js';
 import { newerVersion, safeStoreUrl } from '../../shared/driverAlerts.js';
 import { enableDriverSound, playDriverAlert } from '../utils/driverAlertSound.js';
 
+const DriverStore = registerPlugin('DriverStore');
+const playUrl = 'https://play.google.com/store/apps/details?id=com.portflow.driverapp';
 let registeredToken = '';
 const tokenKey = 'portflow-push-device-token';
 export async function removeDriverPushRegistration(apiBase, authToken) {
@@ -33,21 +35,26 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
       if (disposed) await listener.remove(); else listeners.push(listener);
     };
     let checking = false;
-    let ready = !native;
+    let pushReady = false;
     const check = async () => {
-      if (checking || disposed || !ready) return;
+      if (checking || disposed || !native) return;
       checking = true;
+      if (platform === 'android') {
+        DriverStore.check().then(({available}) => {
+          if (!disposed) setRelease(available ? {url:playUrl} : null);
+        }).catch(() => { /* Retry when Google Play reconnects. */ });
+      }
       try {
         const response = await fetch(`${apiBase}/api/driver-app/release?platform=${platform}`, { cache: 'no-store' });
         if (!response.ok) return;
         const data = await response.json();
         if (disposed) return;
 
-        if (native) {
+        if (platform === 'ios') {
           const info = await App.getInfo();
           if (!disposed) setRelease(newerVersion(info.version, data.version) ? { ...data, url: safeStoreUrl(data.storeUrl, platform) } : null);
         }
-        if (native && data.pushAvailable && !disposed) {
+        if (pushReady && data.pushAvailable && !disposed) {
           const permission = await initialDriverPushPermission(PushNotifications, localStorage);
           if (disposed) return;
           if (permission.receive === 'granted') await PushNotifications.register();
@@ -73,10 +80,10 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
       await add('pushNotificationReceived', notification => { if (!disposed) { callbacks.current.onNotification(notification.title || 'Dispatch update', notification.body || 'Open your loads to see the changes.'); callbacks.current.onRefresh(); } });
       await add('pushNotificationActionPerformed', () => { if (!disposed) callbacks.current.onRefresh(); });
       if (platform === 'android') await PushNotifications.createChannel({ id: 'driver-dispatch-v1', name: 'Dispatch changes', importance: 5, visibility: 1, vibration: true, sound: 'driver_alert.wav' });
-      ready = true;
+      pushReady = true;
     };
     const resume = () => { if (!document.hidden) { check(); callbacks.current.onRefresh(); } };
-    setup().then(check).catch(() => { if (!disposed) setStatus('Push notifications are unavailable in this build.'); });
+    setup().catch(() => { if (!disposed) setStatus('Push notifications are unavailable in this build.'); }).finally(check);
     const timer = setInterval(check, 15 * 60 * 1000);
     document.addEventListener('visibilitychange', resume);
     const nativeResume = native ? App.addListener('appStateChange', ({ isActive }) => { if (isActive) { check(); callbacks.current.onRefresh(); } }) : null;
@@ -88,7 +95,7 @@ export default function DriverAppUpdates({ apiBase, authToken, onNotification, o
     catch { setStatus('Could not play the sound. Check your phone volume and try again.'); }
   };
   return <div className="driver-update-notices">
-    {release && <section className="driver-update-banner" role="status"><strong>A new version of PortFlow Driver is available</strong><p>Version {release.version}. Update when you are safely parked.</p>{release.url ? <a href={release.url} target="_blank" rel="noreferrer">Update app</a> : <p>Open {platform === 'ios' ? 'the App Store' : 'Google Play'} to update PortFlow Driver.</p>}</section>}
+    {release && <section className="driver-update-banner" role="status"><strong>A new version of PortFlow Driver is available</strong><p>{release.version && `Version ${release.version}. `}Update when you are safely parked.</p>{release.url ? <a href={release.url} target="_blank" rel="noreferrer">Update app</a> : <p>Open {platform === 'ios' ? 'the App Store' : 'Google Play'} to update PortFlow Driver.</p>}</section>}
     <details className="driver-alert-settings" hidden={!showSettings}><summary>Notification settings</summary><p>Dispatch alerts follow your phone notification permissions and sound settings.</p><button type="button" onClick={testSound}>Test alert sound</button>{status && <p role="status">{status}</p>}</details>
   </div>;
 }

@@ -64,6 +64,9 @@ export async function saveRoute(db, load, body) {
     if (old) existing.delete(old.id);
     const {moveType,origin,destination,driverId,driverRate,appointment,instructions} =
       Object.fromEntries(['moveType','origin','destination','driverId','driverRate','appointment','instructions'].map(k=>[k,text(row[k])]));
+    const chassisPickup = text(row.chassisPickup ?? old?.chassisPickup);
+    const chassisReturn = text(row.chassisReturn ?? old?.chassisReturn);
+    if (chassisPickup.length > 500 || chassisReturn.length > 500) fail('Chassis directions must be at most 500 characters.',400);
     if (isChassisMove(moveType) && !destination) fail('Enter the chassis pickup or termination location.',400);
     if (!Object.hasOwn(routeTypes,moveType) || (!origin && !isChassisMove(moveType)) || !destination || (moveType==='OTHER' && !instructions))
       fail('Select a movement and enter both locations. Other requires instructions.',400);
@@ -75,7 +78,7 @@ export async function saveRoute(db, load, body) {
       fail('Keep the started movement first with its original driver, origin and pay.');
     const status = old && startedMove(old) ? old.status : !plan.length && driverId ? 'Assigned' : 'Planned';
     plan.push({id:old?.id || randomUUID(),old,sequence:base+plan.length+1,moveType,origin,destination,driverId,driverRate,
-      appointment,instructions,status,assignedAt:driverId ? old?.driverId===driverId && old.assignedAt || now : ''});
+      appointment,instructions,chassisPickup,chassisReturn,status,assignedAt:driverId ? old?.driverId===driverId && old.assignedAt || now : ''});
   }
   if (existing.size) fail('Existing movements cannot be silently removed.');
   if (load.status==='In Transit' && (plan[0].driverId!==load.driver || (pending.length && plan[0].id!==pending[0].id)))
@@ -84,9 +87,9 @@ export async function saveRoute(db, load, body) {
   if (!pending.length && !moves.length && load.status==='Dropped') fail('Review the missing drop history before routing.');
   await dbRun(db,"UPDATE load_moves SET sequence=-sequence WHERE companyId=? AND loadId=? AND status NOT IN ('Completed','Cancelled')",[companyId,id]);
   for (const m of plan) {
-    const values=[m.sequence,m.moveType,m.origin,m.destination,m.driverId,m.driverRate,m.appointment,m.instructions,m.status,m.assignedAt,now,m.id,companyId,id];
-    if (m.old) await dbRun(db,`UPDATE load_moves SET sequence=?,moveType=?,origin=?,destination=?,driverId=?,driverRate=?,appointment=?,instructions=?,status=?,assignedAt=?,updatedAt=? WHERE id=? AND companyId=? AND loadId=?`,values);
-    else await dbRun(db,`INSERT INTO load_moves(sequence,moveType,origin,destination,driverId,driverRate,appointment,instructions,status,assignedAt,updatedAt,id,companyId,loadId,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[...values,now]);
+    const values=[m.sequence,m.moveType,m.origin,m.destination,m.driverId,m.driverRate,m.appointment,m.instructions,m.chassisPickup,m.chassisReturn,m.status,m.assignedAt,now,m.id,companyId,id];
+    if (m.old) await dbRun(db,`UPDATE load_moves SET sequence=?,moveType=?,origin=?,destination=?,driverId=?,driverRate=?,appointment=?,instructions=?,chassisPickup=?,chassisReturn=?,status=?,assignedAt=?,updatedAt=? WHERE id=? AND companyId=? AND loadId=?`,values);
+    else await dbRun(db,`INSERT INTO load_moves(sequence,moveType,origin,destination,driverId,driverRate,appointment,instructions,chassisPickup,chassisReturn,status,assignedAt,updatedAt,id,companyId,loadId,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,[...values,now]);
   }
   const first=plan[0];
   const status=startedMove(first) ? first.status : !first.driverId && load.status==='Dropped' ? 'Dropped' : 'Dispatched';
