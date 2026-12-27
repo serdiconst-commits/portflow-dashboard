@@ -10112,6 +10112,109 @@ const handleSelectedLoadCustomerChange = (e) => {
   }));
 };
 
+useEffect(() => {
+  return () => {
+    if (driverWatchRef.current && navigator.geolocation) {
+      navigator.geolocation.clearWatch(driverWatchRef.current);
+    }
+  };
+}, []);
+
+const activeLoadsByDriver = useMemo(() => {
+  return (loadsData || []).reduce((groups, load) => {
+    const status = String(load.status || '').trim().toLowerCase();
+    if (['delivered', 'completed'].includes(status)) return groups;
+
+    const driverId = normalizeDriverForStorage(load.driver);
+    if (!driverId) return groups;
+
+    groups[driverId] = groups[driverId] || [];
+    groups[driverId].push(load);
+    return groups;
+  }, {});
+}, [loadsData, driversList]);
+
+const trackedDriverLocations = liveDriverLocations
+  .map((location) => ({
+    ...location,
+    latitude: Number(location.latitude),
+    longitude: Number(location.longitude),
+    activeLoads: activeLoadsByDriver[location.driverId] || [],
+  }))
+  .filter((location) => Number.isFinite(location.latitude) && Number.isFinite(location.longitude));
+
+useEffect(() => {
+  if (authToken && activeView === 'live-tracking') {
+    fetchDriverLocations();
+    driverMapHasFitRef.current = false;
+    return;
+  }
+
+  Object.values(driverMapMarkersRef.current).forEach((marker) => marker.setMap(null));
+  driverMapMarkersRef.current = {};
+  driverMapInstanceRef.current = null;
+  driverMapHasFitRef.current = false;
+}, [activeView, authToken]);
+
+useEffect(() => {
+  if (!driverMapRef.current || !window.google?.maps || trackedDriverLocations.length === 0) return;
+
+  if (!driverMapInstanceRef.current) {
+    driverMapInstanceRef.current = new window.google.maps.Map(driverMapRef.current, {
+      center: {
+        lat: trackedDriverLocations[0].latitude,
+        lng: trackedDriverLocations[0].longitude,
+      },
+      zoom: 11,
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: true,
+    });
+  }
+
+  const bounds = new window.google.maps.LatLngBounds();
+  const activeMarkerIds = new Set();
+
+  trackedDriverLocations.forEach((location) => {
+    const position = { lat: location.latitude, lng: location.longitude };
+    activeMarkerIds.add(location.driverId);
+    bounds.extend(position);
+
+    if (!driverMapMarkersRef.current[location.driverId]) {
+      driverMapMarkersRef.current[location.driverId] = new window.google.maps.Marker({
+        map: driverMapInstanceRef.current,
+        position,
+        label: {
+          text: String(location.driverName || location.driverId || '?').slice(0, 1).toUpperCase(),
+          color: '#ffffff',
+          fontWeight: '800',
+        },
+      });
+    }
+
+    const marker = driverMapMarkersRef.current[location.driverId];
+    marker.setPosition(position);
+    marker.setTitle(`${location.driverName || location.driverId} • ${formatRelativeTime(location.updatedAt)}`);
+  });
+
+  Object.entries(driverMapMarkersRef.current).forEach(([driverId, marker]) => {
+    if (!activeMarkerIds.has(driverId)) {
+      marker.setMap(null);
+      delete driverMapMarkersRef.current[driverId];
+    }
+  });
+
+  if (!driverMapHasFitRef.current) {
+    if (trackedDriverLocations.length === 1) {
+      driverMapInstanceRef.current.setCenter(bounds.getCenter());
+      driverMapInstanceRef.current.setZoom(12);
+    } else {
+      driverMapInstanceRef.current.fitBounds(bounds, 48);
+    }
+    driverMapHasFitRef.current = true;
+  }
+}, [trackedDriverLocations]);
+
 if (!authToken && !isDriverApp && showPublicLanding) {
 return (
     <div className="public-page">
@@ -10915,14 +11018,6 @@ const startDriverTracking = () => {
   );
 };
 
-useEffect(() => {
-  return () => {
-    if (driverWatchRef.current && navigator.geolocation) {
-      navigator.geolocation.clearWatch(driverWatchRef.current);
-    }
-  };
-}, []);
-
 const getDriverLoadAssignmentOrder = (load = {}) => {
   const idNumber = Number(String(load.id || '').match(/(\d+)$/)?.[1] || 0);
   if (idNumber) return idNumber;
@@ -10977,101 +11072,6 @@ const driverVisibleLoads =
     : driverMobileTab === 'completed'
     ? driverCompletedLoads
     : driverActiveLoads;
-
-const activeLoadsByDriver = useMemo(() => {
-  return (loadsData || []).reduce((groups, load) => {
-    const status = String(load.status || '').trim().toLowerCase();
-    if (['delivered', 'completed'].includes(status)) return groups;
-
-    const driverId = normalizeDriverForStorage(load.driver);
-    if (!driverId) return groups;
-
-    groups[driverId] = groups[driverId] || [];
-    groups[driverId].push(load);
-    return groups;
-  }, {});
-}, [loadsData, driversList]);
-
-const trackedDriverLocations = liveDriverLocations
-  .map((location) => ({
-    ...location,
-    latitude: Number(location.latitude),
-    longitude: Number(location.longitude),
-    activeLoads: activeLoadsByDriver[location.driverId] || [],
-  }))
-  .filter((location) => Number.isFinite(location.latitude) && Number.isFinite(location.longitude));
-
-useEffect(() => {
-  if (activeView === 'live-tracking') {
-    fetchDriverLocations();
-    driverMapHasFitRef.current = false;
-    return;
-  }
-
-  Object.values(driverMapMarkersRef.current).forEach((marker) => marker.setMap(null));
-  driverMapMarkersRef.current = {};
-  driverMapInstanceRef.current = null;
-  driverMapHasFitRef.current = false;
-}, [activeView]);
-
-useEffect(() => {
-  if (!driverMapRef.current || !window.google?.maps || trackedDriverLocations.length === 0) return;
-
-  if (!driverMapInstanceRef.current) {
-    driverMapInstanceRef.current = new window.google.maps.Map(driverMapRef.current, {
-      center: {
-        lat: trackedDriverLocations[0].latitude,
-        lng: trackedDriverLocations[0].longitude,
-      },
-      zoom: 11,
-      mapTypeControl: false,
-      streetViewControl: false,
-      fullscreenControl: true,
-    });
-  }
-
-  const bounds = new window.google.maps.LatLngBounds();
-  const activeMarkerIds = new Set();
-
-  trackedDriverLocations.forEach((location) => {
-    const position = { lat: location.latitude, lng: location.longitude };
-    activeMarkerIds.add(location.driverId);
-    bounds.extend(position);
-
-    if (!driverMapMarkersRef.current[location.driverId]) {
-      driverMapMarkersRef.current[location.driverId] = new window.google.maps.Marker({
-        map: driverMapInstanceRef.current,
-        position,
-        label: {
-          text: String(location.driverName || location.driverId || '?').slice(0, 1).toUpperCase(),
-          color: '#ffffff',
-          fontWeight: '800',
-        },
-      });
-    }
-
-    const marker = driverMapMarkersRef.current[location.driverId];
-    marker.setPosition(position);
-    marker.setTitle(`${location.driverName || location.driverId} • ${formatRelativeTime(location.updatedAt)}`);
-  });
-
-  Object.entries(driverMapMarkersRef.current).forEach(([driverId, marker]) => {
-    if (!activeMarkerIds.has(driverId)) {
-      marker.setMap(null);
-      delete driverMapMarkersRef.current[driverId];
-    }
-  });
-
-  if (!driverMapHasFitRef.current) {
-    if (trackedDriverLocations.length === 1) {
-      driverMapInstanceRef.current.setCenter(bounds.getCenter());
-      driverMapInstanceRef.current.setZoom(12);
-    } else {
-      driverMapInstanceRef.current.fitBounds(bounds, 48);
-    }
-    driverMapHasFitRef.current = true;
-  }
-}, [trackedDriverLocations]);
 
 const getDriverStatusClass = (status) =>
   String(status || 'assigned')
